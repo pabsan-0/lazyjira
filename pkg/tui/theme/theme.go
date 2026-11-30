@@ -48,6 +48,7 @@ type Theme struct {
 	HintBar        lipgloss.Style
 	SelectedItem   lipgloss.Style
 	NormalItem     lipgloss.Style
+	MatchItem      lipgloss.Style
 	ActiveBorder   lipgloss.Style
 	InactiveBorder lipgloss.Style
 	ErrorText      lipgloss.Style
@@ -126,6 +127,10 @@ func buildTheme(p ColorPalette, authors []lipgloss.Color) *Theme {
 			Background(p.Highlight),
 
 		NormalItem: lipgloss.NewStyle(),
+
+		MatchItem: lipgloss.NewStyle().
+			Background(lipgloss.Color("17")).
+			Foreground(lipgloss.Color("15")),
 
 		ActiveBorder: lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).

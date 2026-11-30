@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"gopkg.in/yaml.v3"
 )
@@ -251,6 +252,7 @@ type GUIConfig struct {
 	TypeIcons            map[string]string `yaml:"typeIcons"`
 	StatusIcons          map[string]string `yaml:"statusIcons"`
 	PriorityIcons        map[string]string `yaml:"priorityIcons"`
+	HighlightRows        string            `yaml:"highlightRows"`
 }
 
 // ShouldPrefillFromTab returns true when the creation form should prefill from tab JQL
@@ -423,6 +425,12 @@ func Load() (*Config, error) {
 
 	if err := validateRendererStyle(cfg.RendererStyle); err != nil {
 		return nil, err
+	}
+
+	if cfg.GUI.HighlightRows != "" {
+		if _, err := regexp.Compile(cfg.GUI.HighlightRows); err != nil {
+			return nil, fmt.Errorf("invalid gui.highlightRows regex: %w", err)
+		}
 	}
 
 	return cfg, nil

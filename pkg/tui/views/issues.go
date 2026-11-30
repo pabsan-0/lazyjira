@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ type IssuesList struct {
 	statusIconCols   int
 	priorityIcons    map[string]string
 	priorityIconCols int
+	highlight        *regexp.Regexp
 	jqlQuery         string
 	jqlTabIdx        int
 	hierarchyTabIdx  int
@@ -86,6 +88,17 @@ func (m *IssuesList) SetPriorityIcons(icons map[string]string) {
 	}
 	m.priorityIconCols = max
 }
+
+// SetHighlightRows compiles the regex used to highlight matching issue rows.
+// An empty or invalid pattern disables highlighting.
+func (m *IssuesList) SetHighlightRows(pattern string) {
+	if pattern == "" {
+		m.highlight = nil
+		return
+	}
+	m.highlight, _ = regexp.Compile(pattern)
+}
+
 func (m *IssuesList) SetTabs(tabs []config.IssueTabConfig) { m.tabs = tabs }
 func (m *IssuesList) SetUserEmail(email string)            { m.userEmail = email }
 func (m *IssuesList) ActiveTab() config.IssueTabConfig {
@@ -598,6 +611,7 @@ func (m *IssuesList) buildTitle(maxTitleW int) string {
 }
 
 func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) string {
+	matched := m.rowMatches(issue)
 	fields := m.fields
 	if len(fields) == 0 {
 		fields = []string{"key", fieldStatus, "summary"}
@@ -649,7 +663,7 @@ func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) 
 			if currStatusIcon != "" {
 				parts = append(parts, padRight(currStatusIcon, m.statusIconCols))
 			} else {
-				if selected {
+				if selected || matched {
 					parts = append(parts, padRight(statusEmojiPlain(issue.Status), m.statusIconCols))
 				} else {
 					parts = append(parts, padRight(statusEmoji(issue.Status), m.statusIconCols))
@@ -693,7 +707,32 @@ func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) 
 	if selected && m.Focused {
 		return m.theme.SelectedItem.Width(width).Render(line)
 	}
+	if matched {
+		return m.theme.MatchItem.Width(width).Render(line)
+	}
 	return m.theme.NormalItem.Width(width).Render(line)
+}
+
+// rowMatches reports whether the highlight regex matches the issue's visible
+// row text (key, summary, status, priority, assignee, type).
+func (m *IssuesList) rowMatches(issue jira.Issue) bool {
+	if m.highlight == nil {
+		return false
+	}
+	haystack := issue.Key + " " + issue.Summary
+	if issue.Status != nil {
+		haystack += " " + issue.Status.Name
+	}
+	if issue.Priority != nil {
+		haystack += " " + issue.Priority.Name
+	}
+	if issue.Assignee != nil {
+		haystack += " " + issue.Assignee.DisplayName
+	}
+	if issue.IssueType != nil {
+		haystack += " " + issue.IssueType.Name
+	}
+	return m.highlight.MatchString(haystack)
 }
 
 // padRight pads s with spaces to width w using visible ANSI-aware width
