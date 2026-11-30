@@ -74,6 +74,31 @@ func TestRenderPanel_WithScrollInfo(t *testing.T) {
 	}
 }
 
+func TestRenderPanel_ClampsOverwideContentLine(t *testing.T) {
+	t.Parallel()
+	const width = 40
+	out := RenderPanel(testTitle, strings.Repeat("x", 200), width, 1, false)
+	for _, line := range strings.Split(out, "\n") {
+		if w := lipgloss.Width(line); w > width {
+			t.Errorf("line width %d exceeds panel width %d: %q", w, width, line)
+		}
+	}
+}
+
+func TestRenderPanel_ExpandsTabs(t *testing.T) {
+	t.Parallel()
+	const width = 40
+	out := RenderPanel(testTitle, "a\tb\tc", width, 1, false)
+	if strings.Contains(out, "\t") {
+		t.Error("tab leaked into panel output")
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if w := lipgloss.Width(line); w > width {
+			t.Errorf("line width %d exceeds panel width %d", w, width)
+		}
+	}
+}
+
 func TestRenderPanel_TruncatesExtraContentLines(t *testing.T) {
 	t.Parallel()
 	content := strings.Repeat("line\n", 20)

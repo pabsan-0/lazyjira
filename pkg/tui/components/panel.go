@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/textfuel/lazyjira/v2/pkg/tui/theme"
 )
@@ -128,6 +129,12 @@ func renderPanelImpl(title, footer, content string, width, innerHeight int, bord
 	thumbChar := borderStyle.Render("▐")
 	var body strings.Builder
 	for i, line := range lines {
+		line = strings.ReplaceAll(line, "\t", "    ")
+		// Never emit a line wider than the panel: the terminal would wrap it
+		// and shift the whole layout.
+		if lipgloss.Width(line) > contentWidth {
+			line = ansi.Truncate(line, contentWidth, "")
+		}
 		rendered := line
 		lineWidth := lipgloss.Width(rendered)
 		if lineWidth < contentWidth {
