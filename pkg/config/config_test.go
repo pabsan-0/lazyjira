@@ -269,6 +269,36 @@ func TestValidateRenderer(t *testing.T) {
 	}
 }
 
+func TestLoad_RejectsInvalidHighlightRowsRegex(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LAZYJIRA_CONFIG_DIR", dir)
+	cfgYAML := "gui:\n  highlightRows: \"[unclosed\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte(cfgYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() with invalid gui.highlightRows should error")
+	} else if !strings.Contains(err.Error(), "gui.highlightRows") {
+		t.Errorf("error should name gui.highlightRows, got: %v", err)
+	}
+}
+
+func TestLoad_AcceptsValidHighlightRowsRegex(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LAZYJIRA_CONFIG_DIR", dir)
+	cfgYAML := "gui:\n  highlightRows: \"(?i)jane\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte(cfgYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() with valid gui.highlightRows: %v", err)
+	}
+	if cfg.GUI.HighlightRows != "(?i)jane" {
+		t.Errorf("GUI.HighlightRows = %q, want %q", cfg.GUI.HighlightRows, "(?i)jane")
+	}
+}
+
 func TestLoad_RejectsUnknownConverter(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LAZYJIRA_CONFIG_DIR", dir)

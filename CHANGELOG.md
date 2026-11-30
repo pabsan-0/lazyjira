@@ -7,6 +7,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `gui.highlightRows` highlights issue list rows whose visible text (key, summary, status, priority, assignee, type) matches a regular expression. Invalid patterns are rejected at startup.
+
 ## [2.19.2] - 2026-07-08
 
 ### Fixed

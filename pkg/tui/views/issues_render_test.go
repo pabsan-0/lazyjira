@@ -75,6 +75,31 @@ func TestIssuesList_SetUserEmail_SetsEmail(t *testing.T) {
 	testkit.AssertEqual(t, "user email", list.userEmail, testEmail)
 }
 
+func TestIssuesList_SetHighlightRows_MatchesVisibleText(t *testing.T) {
+	t.Parallel()
+	list := NewIssuesList()
+	list.SetHighlightRows("(?i)bob")
+
+	if !list.rowMatches(jira.Issue{Summary: "ask Bob"}) {
+		t.Error("rowMatches should match summary case-insensitively")
+	}
+	if !list.rowMatches(jira.Issue{Assignee: &jira.User{DisplayName: "Bob"}}) {
+		t.Error("rowMatches should match assignee")
+	}
+	if list.rowMatches(jira.Issue{Summary: "ask alice"}) {
+		t.Error("rowMatches should not match unrelated text")
+	}
+}
+
+func TestIssuesList_SetHighlightRows_EmptyDisables(t *testing.T) {
+	t.Parallel()
+	list := NewIssuesList()
+	list.SetHighlightRows("")
+	if list.rowMatches(jira.Issue{Summary: "anything"}) {
+		t.Error("empty pattern should disable highlighting")
+	}
+}
+
 func TestIssuesList_HasCachedTab_TrueAfterSetIssues(t *testing.T) {
 	t.Parallel()
 	list := listWithTabs(config.IssueTabConfig{Name: "All", JQL: "x"})
