@@ -17,9 +17,9 @@ func TestExtractIssueKey(t *testing.T) {
 		url  string
 		want string
 	}{
-		{"plain browse url", "example.atlassian.net/browse/DR-13819", "DR-13819"},
-		{"strips query params", "example.atlassian.net/browse/DR-13819?focusedId=1", "DR-13819"},
-		{"strips fragment", "example.atlassian.net/browse/DR-13819#comment", "DR-13819"},
+		{"plain browse url", "example.atlassian.net/browse/PROJ-123", "PROJ-123"},
+		{"strips query params", "example.atlassian.net/browse/PROJ-123?focusedId=1", "PROJ-123"},
+		{"strips fragment", "example.atlassian.net/browse/PROJ-123#comment", "PROJ-123"},
 		{"foreign host returns empty", "other.example.com/browse/DR-1", ""},
 		{"non browse url returns empty", "example.atlassian.net/projects/DR", ""},
 	}

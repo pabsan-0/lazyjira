@@ -27,6 +27,8 @@ type TabSwitchedMsg struct {
 
 const statusOpen = "○"
 
+const personColWidth = 12
+
 type IssuesList struct {
 	components.ListBase
 	issues           []jira.Issue
@@ -46,6 +48,9 @@ type IssuesList struct {
 	priorityIcons    map[string]string
 	priorityIconCols int
 	highlight        *regexp.Regexp
+	reviewerFieldID  string
+	fieldSubs        map[string][]fieldSub
+	fieldWidths      map[string]int
 	jqlQuery         string
 	jqlTabIdx        int
 	hierarchyTabIdx  int
@@ -58,6 +63,34 @@ func NewIssuesList() *IssuesList {
 }
 
 func (m *IssuesList) SetFields(fields []string) { m.fields = fields }
+func (m *IssuesList) SetReviewerFieldID(id string) {
+	m.reviewerFieldID = id
+}
+func (m *IssuesList) SetFieldSubs(subs map[string][]config.FieldSubstitution) {
+	if len(subs) == 0 {
+		m.fieldSubs = nil
+		return
+	}
+	m.fieldSubs = make(map[string][]fieldSub, len(subs))
+	for field, list := range subs {
+		key := strings.ToLower(field)
+		for _, s := range list {
+			re, err := regexp.Compile(s.Pattern)
+			if err != nil {
+				continue
+			}
+			m.fieldSubs[key] = append(m.fieldSubs[key], fieldSub{re: re, replace: s.Replace})
+		}
+	}
+}
+func (m *IssuesList) SetFieldWidths(widths map[string]int) {
+	m.fieldWidths = make(map[string]int, len(widths))
+	for field, w := range widths {
+		if w > 0 {
+			m.fieldWidths[strings.ToLower(field)] = w
+		}
+	}
+}
 func (m *IssuesList) SetTypeIcons(icons map[string]string) {
 	m.typeIcons = icons
 	max := 0
@@ -637,8 +670,8 @@ func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) 
 			} else {
 				fixedWidth += 8
 			}
-		case "assignee":
-			fixedWidth += 12
+		case "assignee", "reporter", "reviewer":
+			fixedWidth += m.personWidth(f)
 		case "type":
 			if currTypeIcon != "" {
 				fixedWidth += m.typeIconCols
@@ -656,9 +689,9 @@ func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) 
 	for _, f := range fields {
 		switch f {
 		case "key":
-			parts = append(parts, padRight(issue.Key, m.keyColWidth))
+			parts = append(parts, padRight(m.applySubs("key", issue.Key), m.keyColWidth))
 		case "summary":
-			parts = append(parts, padRight(components.TruncateEnd(issue.Summary, summaryWidth), summaryWidth))
+			parts = append(parts, padRight(components.TruncateEnd(m.applySubs("summary", issue.Summary), summaryWidth), summaryWidth))
 		case fieldStatus:
 			if currStatusIcon != "" {
 				parts = append(parts, padRight(currStatusIcon, m.statusIconCols))
@@ -677,14 +710,22 @@ func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) 
 				if issue.Priority != nil {
 					name = issue.Priority.Name
 				}
-				parts = append(parts, padRight(components.TruncateEnd(name, 8), 8))
+				parts = append(parts, padRight(components.TruncateEnd(m.applySubs("priority", name), 8), 8))
 			}
 		case "assignee":
 			name := ""
 			if issue.Assignee != nil {
 				name = issue.Assignee.DisplayName
 			}
-			parts = append(parts, padRight(components.TruncateEnd(name, 12), 12))
+			parts = append(parts, m.renderPerson("assignee", name))
+		case "reporter":
+			name := ""
+			if issue.Reporter != nil {
+				name = issue.Reporter.DisplayName
+			}
+			parts = append(parts, m.renderPerson("reporter", name))
+		case "reviewer":
+			parts = append(parts, m.renderPerson("reviewer", m.reviewerName(issue)))
 		case "type":
 			if currTypeIcon != "" {
 				parts = append(parts, padRight(currTypeIcon, m.typeIconCols))
@@ -693,10 +734,10 @@ func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) 
 				if issue.IssueType != nil {
 					name = issue.IssueType.Name
 				}
-				parts = append(parts, padRight(components.TruncateEnd(name, 10), 10))
+				parts = append(parts, padRight(components.TruncateEnd(m.applySubs("type", name), 10), 10))
 			}
 		case "updated":
-			parts = append(parts, padRight(issueTimeAgo(issue.Updated), 8))
+			parts = append(parts, padRight(m.applySubs("updated", issueTimeAgo(issue.Updated)), 8))
 		}
 	}
 	line := " " + strings.Join(parts, " ")
@@ -733,6 +774,42 @@ func (m *IssuesList) rowMatches(issue jira.Issue) bool {
 		haystack += " " + issue.IssueType.Name
 	}
 	return m.highlight.MatchString(haystack)
+}
+
+func (m *IssuesList) reviewerName(issue jira.Issue) string {
+	if m.reviewerFieldID == "" {
+		return ""
+	}
+	raw, ok := issue.CustomFields[m.reviewerFieldID]
+	if !ok || raw == nil {
+		return ""
+	}
+	return formatCustomFieldValue(raw)
+}
+
+type fieldSub struct {
+	re      *regexp.Regexp
+	replace string
+}
+
+func (m *IssuesList) applySubs(field, value string) string {
+	for _, s := range m.fieldSubs[strings.ToLower(field)] {
+		value = s.re.ReplaceAllString(value, s.replace)
+	}
+	return value
+}
+
+func (m *IssuesList) personWidth(field string) int {
+	if w := m.fieldWidths[strings.ToLower(field)]; w > 0 {
+		return w
+	}
+	return personColWidth
+}
+
+func (m *IssuesList) renderPerson(field, name string) string {
+	name = m.applySubs(field, name)
+	w := m.personWidth(field)
+	return padRight(components.TruncateEnd(name, w), w)
 }
 
 // padRight pads s with spaces to width w using visible ANSI-aware width

@@ -70,7 +70,6 @@ gui:
         Medium: "→"
         Low: "↓"
         Lowest: "⇊"
-    highlightRows: ""
 
 keybinding:
     universal:
@@ -321,13 +320,6 @@ gui:
         Medium: "→"
         Low: "↓"
         Lowest: "⇊"
-```
-
-`highlightRows` highlights issue list rows whose visible text matches a regular expression. It is matched against the key, summary, status, priority, assignee, and type. Uses Go's RE2 syntax. Leave empty to disable.
-
-```yaml
-gui:
-  highlightRows: "(?i)Jane Doe"
 ```
 
 ### Issue list fields

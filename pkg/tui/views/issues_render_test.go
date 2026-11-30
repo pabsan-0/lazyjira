@@ -274,8 +274,46 @@ func TestIssuesList_RenderIssueRow_AllFields(t *testing.T) {
 		t.Errorf("View() = %q, want key %s", output, testKey)
 	}
 	if !strings.Contains(output, "Alice") {
-		t.Errorf("View() = %q, want assignee Alice", output)
+		t.Errorf("View() = %q, want assignee Alice by default", output)
 	}
+}
+
+func TestIssuesList_FieldSubs(t *testing.T) {
+	t.Parallel()
+	list := listWithTabs(config.IssueTabConfig{Name: "All", JQL: "x"})
+	list.SetFields([]string{"key", "summary", "assignee", "reporter", "reviewer"})
+	list.SetFieldSubs(map[string][]config.FieldSubstitution{
+		"assignee": {{Pattern: `^(\p{L})\p{L}*\s+(?:.*\s+)?(\p{L})\p{L}*$`, Replace: `${1}${2}`}},
+		"reporter": {{Pattern: `^(\p{L})\p{L}*\s+(?:.*\s+)?(\p{L})\p{L}*$`, Replace: `${1}${2}`}},
+		"reviewer": {{Pattern: `^(\p{L})\p{L}*\s+(?:.*\s+)?(\p{L})\p{L}*$`, Replace: `${1}${2}`}},
+	})
+	list.SetReviewerFieldID("customfield_12345")
+	list.SetIssues([]jira.Issue{
+		{
+			Key:      testKey,
+			Summary:  "people row",
+			Assignee: &jira.User{DisplayName: "María López"},
+			Reporter: &jira.User{DisplayName: "Álvaro Núñez"},
+			CustomFields: map[string]any{
+				"customfield_12345": map[string]any{"displayName": "Bob Jones"},
+			},
+		},
+	})
+	list.SetSize(120, 24)
+	output := stripANSI(list.View())
+	for _, want := range []string{"ML", "ÁN", "BJ"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("View() = %q, want substituted %q", output, want)
+		}
+	}
+}
+
+func TestIssuesList_FieldWidths(t *testing.T) {
+	t.Parallel()
+	list := NewIssuesList()
+	list.SetFieldWidths(map[string]int{"Assignee": 4})
+	testkit.AssertEqual(t, "configured width", list.personWidth("assignee"), 4)
+	testkit.AssertEqual(t, "default width", list.personWidth("reporter"), personColWidth)
 }
 
 func TestIssuesList_RenderIssueRow_WithIcons(t *testing.T) {

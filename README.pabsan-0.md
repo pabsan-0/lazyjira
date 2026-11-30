@@ -2,6 +2,61 @@
 
 Fork-specific behavior. Not intended for upstream.
 
+## Issue list
+
+### Person columns
+
+Add `reporter` and `reviewer` to `gui.issueListFields`. `reviewer` is a custom field: it uses the `fields:` entry whose `name` is `Reviewer` (case-insensitive).
+
+```yaml
+fields:
+  - id: "customfield_12345"
+    name: "Reviewer"
+    type: "user"
+
+gui:
+  issueListFields:
+    - key
+    - assignee
+    - reporter
+    - reviewer
+    - summary
+```
+
+### Field substitutions
+
+`gui.issueListFieldSubs` applies ordered regex substitutions to issue list field values. Patterns use Go `regexp` syntax; replacements use `$1` or `${1}`.
+
+```yaml
+gui:
+  issueListFieldSubs:
+    assignee:
+      - pattern: '^(\p{L})\p{L}*\s+(?:.*\s+)?(\p{L})\p{L}*$'
+        replace: '${1}${2}'
+```
+
+This turns `María López` into `ML`. Use `\p{L}` for Unicode letters; Go's `\w` matches ASCII only.
+
+### Field widths
+
+Person columns default to 12 chars. Override them with `gui.issueListFieldWidths`:
+
+```yaml
+gui:
+  issueListFieldWidths:
+    reporter: 4
+    reviewer: 4
+```
+
+### Row highlighting
+
+`gui.highlightRows` takes a regex matched against the visible row text (key, summary, status, priority, assignee, type).
+
+```yaml
+gui:
+  highlightRows: "Critical|Blocked"
+```
+
 ## Atlassian Team fields
 
 Set `type: team` on a custom field to use the Atlassian Teams picker.
