@@ -277,6 +277,13 @@ func NewAppWithAuth(cfg *config.Config, client jira.ClientInterface, authMethod 
 	if len(cfg.GUI.IssueListFields) > 0 {
 		issuesList.SetFields(cfg.GUI.IssueListFields)
 	}
+	for _, f := range cfg.Fields {
+		if strings.EqualFold(f.Name, "Reviewer") {
+			issuesList.SetReviewerFieldID(f.ID)
+		}
+	}
+	issuesList.SetFieldSubs(cfg.GUI.IssueListFieldSubs)
+	issuesList.SetFieldWidths(cfg.GUI.IssueListFieldWidths)
 	if len(cfg.GUI.TypeIcons) > 0 {
 		issuesList.SetTypeIcons(cfg.GUI.TypeIcons)
 	}

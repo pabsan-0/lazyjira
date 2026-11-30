@@ -121,6 +121,12 @@ type FieldConfig struct {
 	Multiline bool   `yaml:"multiline"`
 }
 
+// FieldSubstitution is a regex replacement applied to an issue list field value.
+type FieldSubstitution struct {
+	Pattern string `yaml:"pattern"`
+	Replace string `yaml:"replace"`
+}
+
 type KeybindingConfig struct {
 	Universal  UniversalKeys  `yaml:"universal"`
 	Navigation NavigationKeys `yaml:"navigation"`
@@ -236,24 +242,26 @@ func (p *ProjectConfig) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type GUIConfig struct {
-	Theme                string            `yaml:"theme"`
-	ThemeColors          map[string]string `yaml:"themeColors,omitempty"`
-	ThemeDark            map[string]string `yaml:"themeDark,omitempty"`
-	ThemeLight           map[string]string `yaml:"themeLight,omitempty"`
-	Language             string            `yaml:"language"` // TODO not yet wired up
-	SidePanelWidth       int               `yaml:"sidePanelWidth"`
-	CollapsedPanelHeight int               `yaml:"collapsedPanelHeight"`
-	ShowIcons            bool              `yaml:"showIcons"`  // TODO not yet wired up
-	DateFormat           string            `yaml:"dateFormat"` // TODO not yet wired up
-	Mouse                bool              `yaml:"mouse"`      // TODO not yet wired up
-	Borders              string            `yaml:"borders"`    // TODO not yet wired up
-	IssueListFields      []string          `yaml:"issueListFields"`
-	PrefillFromTab       *bool             `yaml:"prefillFromTab"`
-	SelectCreatedIssue   *bool             `yaml:"selectCreatedIssue"`
-	TypeIcons            map[string]string `yaml:"typeIcons"`
-	StatusIcons          map[string]string `yaml:"statusIcons"`
-	PriorityIcons        map[string]string `yaml:"priorityIcons"`
-	HighlightRows        string            `yaml:"highlightRows"`
+	Theme                string                         `yaml:"theme"`
+	ThemeColors          map[string]string              `yaml:"themeColors,omitempty"`
+	ThemeDark            map[string]string              `yaml:"themeDark,omitempty"`
+	ThemeLight           map[string]string              `yaml:"themeLight,omitempty"`
+	Language             string                         `yaml:"language"` // TODO not yet wired up
+	SidePanelWidth       int                            `yaml:"sidePanelWidth"`
+	CollapsedPanelHeight int                            `yaml:"collapsedPanelHeight"`
+	ShowIcons            bool                           `yaml:"showIcons"`  // TODO not yet wired up
+	DateFormat           string                         `yaml:"dateFormat"` // TODO not yet wired up
+	Mouse                bool                           `yaml:"mouse"`      // TODO not yet wired up
+	Borders              string                         `yaml:"borders"`    // TODO not yet wired up
+	IssueListFields      []string                       `yaml:"issueListFields"`
+	IssueListFieldSubs   map[string][]FieldSubstitution `yaml:"issueListFieldSubs"`
+	IssueListFieldWidths map[string]int                 `yaml:"issueListFieldWidths"`
+	PrefillFromTab       *bool                          `yaml:"prefillFromTab"`
+	SelectCreatedIssue   *bool                          `yaml:"selectCreatedIssue"`
+	TypeIcons            map[string]string              `yaml:"typeIcons"`
+	StatusIcons          map[string]string              `yaml:"statusIcons"`
+	PriorityIcons        map[string]string              `yaml:"priorityIcons"`
+	HighlightRows        string                         `yaml:"highlightRows"`
 }
 
 // ShouldPrefillFromTab returns true when the creation form should prefill from tab JQL

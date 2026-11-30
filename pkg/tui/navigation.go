@@ -83,7 +83,7 @@ func (a *App) previewForInfoTab() tea.Cmd {
 }
 
 // extractIssueKey checks if a URL points to our Jira and extracts the issue key.
-// e.g. https://didlogic.atlassian.net/browse/DR-13819 → "DR-13819"
+// e.g. https://example.atlassian.net/browse/PROJ-123 → "PROJ-123"
 func (a *App) extractIssueKey(url string) string {
 	host := strings.TrimRight(a.cfg.Jira.Host, "/")
 	prefix := host + "/browse/"
