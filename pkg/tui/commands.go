@@ -236,9 +236,14 @@ type usersLoadedMsg struct {
 	users    []jira.User
 	issueKey string
 }
+type teamsLoadedMsg struct {
+	teams []jira.Team
+	err   error
+}
 type labelsLoadedMsg struct{ labels []string }
 type componentsLoadedMsg struct{ components []jira.Component }
 type issueTypesLoadedMsg struct{ issueTypes []jira.IssueType }
+type createProjectSelectedMsg struct{ projectKey string }
 type createMetaLoadedMsg struct{ fields []jira.CreateMetaField }
 type issueCreatedMsg struct{ issue *jira.Issue }
 type createErrorMsg struct{ err error }
@@ -304,6 +309,13 @@ func updateComment(client jira.ClientInterface, issueKey, commentID string, body
 	}
 }
 
+func fetchTeams(client jira.ClientInterface) tea.Cmd {
+	return func() tea.Msg {
+		teams, err := client.GetTeams(context.Background())
+		return teamsLoadedMsg{teams: teams, err: err}
+	}
+}
+
 func fetchCreateMeta(client jira.ClientInterface, projectKey, issueTypeID string) tea.Cmd {
 	return func() tea.Msg {
 		fields, err := client.GetCreateMeta(context.Background(), projectKey, issueTypeID)
@@ -343,6 +355,15 @@ func createIssue(client jira.ClientInterface, fields map[string]any) tea.Cmd {
 			return createErrorMsg{err: err}
 		}
 		return issueCreatedMsg{issue: issue}
+	}
+}
+
+func addIssueLink(client jira.ClientInterface, linkType, inwardKey, outwardKey string) tea.Cmd {
+	return func() tea.Msg {
+		if err := client.AddIssueLink(context.Background(), linkType, inwardKey, outwardKey); err != nil {
+			return errorMsg{err: err}
+		}
+		return issueUpdatedMsg{issueKey: inwardKey, field: "issuelinks"}
 	}
 }
 

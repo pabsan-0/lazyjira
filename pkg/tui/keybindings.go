@@ -69,7 +69,7 @@ func (a *App) ContextBindings() []Binding {
 			a.bind(ActURLPicker, "open URL picker"),
 			a.bind(ActCreateBranch, "create branch"),
 			a.bind(ActNew, "create issue"),
-			a.bind(ActDuplicateIssue, "duplicate issue"),
+			a.bind(ActDuplicateIssue, "blank issue"),
 			a.bind(ActCloseJQLTab, "close JQL tab"),
 			Binding{"[]", "switch tab"},
 		)

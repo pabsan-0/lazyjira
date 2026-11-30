@@ -328,6 +328,44 @@ func TestStartCreateIssue_RequiresProjectKey(t *testing.T) {
 	}
 }
 
+func TestProjectPicks_PutsDefaultFirst(t *testing.T) {
+	t.Parallel()
+	items := projectPicks([]jira.Project{
+		{Key: "DEMO", Name: "Demo"},
+		{Key: "PROJ", Name: "Project One"},
+		{Key: "OP", Name: "ONEPLAY Player"},
+	}, "PROJ")
+
+	if len(items) != 3 {
+		t.Fatalf("len(items) = %d, want 3", len(items))
+	}
+	testkit.AssertEqual(t, "first", items[0].ID, "PROJ")
+	testkit.AssertEqual(t, "second", items[1].ID, "DEMO")
+}
+
+func TestStartCreateIssue_DefaultsToCursorProject(t *testing.T) {
+	t.Parallel()
+	app := actionApp(t)
+	app.projectList.SetProjects([]jira.Project{
+		{ID: "1001", Key: "DEMO", Name: "Demo"},
+		{ID: "1002", Key: "PROJ", Name: "Project One"},
+	})
+	app.projectKey = "DEMO"
+	app.projectID = "1001"
+	app.issuesList.SetIssues([]jira.Issue{{Key: "PROJ-1"}})
+
+	_, cmd := app.startCreateIssue()
+
+	testkit.AssertEqual(t, "selected project", app.createCtx.projectKey, "PROJ")
+	testkit.AssertEqual(t, "selected project id", app.createCtx.projectID, "1002")
+	if app.createCtx.sourceIssue == nil || app.createCtx.sourceIssue.Key != "PROJ-1" {
+		t.Errorf("source issue = %v, want PROJ-1", app.createCtx.sourceIssue)
+	}
+	if cmd == nil {
+		t.Error("expected a fetch issue types cmd")
+	}
+}
+
 func TestStartCreateIssue_WithProjectKey(t *testing.T) {
 	t.Parallel()
 	fake := &jiratest.FakeClient{T: t}

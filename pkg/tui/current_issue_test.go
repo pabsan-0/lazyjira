@@ -230,7 +230,7 @@ func TestNewCommentAction_TargetsPreviewedIssue(t *testing.T) {
 	}
 }
 
-func TestDuplicateIssueAction_TargetsPreviewedIssue(t *testing.T) {
+func TestDuplicateIssueAction_StartsBlank(t *testing.T) {
 	t.Parallel()
 	fake := &jiratest.FakeClient{T: t}
 	fake.GetIssueTypesFunc = func(_ context.Context, _ string) ([]jira.IssueType, error) {
@@ -245,10 +245,7 @@ func TestDuplicateIssueAction_TargetsPreviewedIssue(t *testing.T) {
 	if !handled {
 		t.Fatal("ActDuplicateIssue not handled")
 	}
-	if app.createCtx.duplicateFrom == nil {
-		t.Fatal("duplicateFrom not set")
-	}
-	if got := app.createCtx.duplicateFrom.Key; got != subKey1 {
-		t.Errorf("duplicateFrom.Key = %q, want %q", got, subKey1)
+	if app.createCtx.sourceIssue != nil {
+		t.Fatal("blank create should not copy a source issue")
 	}
 }

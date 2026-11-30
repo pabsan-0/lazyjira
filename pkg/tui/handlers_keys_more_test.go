@@ -493,8 +493,8 @@ func TestHandleIssueAction_MoreBranches(t *testing.T) {
 			wantCmd: true,
 			assert: func(t *testing.T, app *App) {
 				t.Helper()
-				if app.createCtx.duplicateFrom == nil {
-					t.Error("duplicate source should be recorded")
+				if app.createCtx.sourceIssue != nil {
+					t.Error("blank create should not record a source issue")
 				}
 			},
 		},

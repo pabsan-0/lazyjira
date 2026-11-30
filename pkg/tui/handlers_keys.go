@@ -479,18 +479,7 @@ func (a *App) handleIssueAction(action Action) (tea.Model, tea.Cmd, bool) {
 }
 
 func (a *App) startDuplicateIssue() (tea.Model, tea.Cmd) {
-	source := a.currentIssue()
-	if source == nil || a.projectKey == "" {
-		return a, nil
-	}
-	a.createCtx = createCtx{
-		intent:        true,
-		projectKey:    a.projectKey,
-		projectID:     a.projectID,
-		duplicateFrom: source,
-	}
-	*a.logFlag = true
-	return a, fetchIssueTypes(a.client, a.projectID)
+	return a.startCreateFlow(false)
 }
 
 // canCreateSubtask reports whether a subtask can be created for the parent under
@@ -547,6 +536,7 @@ func (a *App) startCreateSubtask() (tea.Model, tea.Cmd) {
 		projectKey: projectKey,
 		projectID:  projectID,
 		parentKey:  parent.Key,
+		links:      containedInLinks(parent),
 	}
 	*a.logFlag = true
 	return a, fetchIssueTypes(a.client, projectID)
@@ -574,16 +564,58 @@ func (a *App) resolveProjectID(projectKey string) (string, bool) {
 }
 
 func (a *App) startCreateIssue() (tea.Model, tea.Cmd) {
+	return a.startCreateFlow(true)
+}
+
+// startCreateFlow opens the create form. prefill copies fields from the issue
+// under the cursor; blank starts from empty fields.
+func (a *App) startCreateFlow(prefill bool) (tea.Model, tea.Cmd) {
 	if a.projectKey == "" {
 		return a, nil
 	}
+	projectKey, projectID := a.createIssueProject()
 	a.createCtx = createCtx{
 		intent:     true,
-		projectKey: a.projectKey,
-		projectID:  a.projectID,
+		projectKey: projectKey,
+		projectID:  projectID,
+	}
+	src := a.currentIssue()
+	a.createCtx.links = containedInLinks(src)
+	if prefill {
+		a.createCtx.sourceIssue = src
+		if src != nil && src.IssueType != nil {
+			a.createCtx.issueTypeID = src.IssueType.ID
+			a.createCtx.issueTypeName = src.IssueType.Name
+		}
 	}
 	*a.logFlag = true
-	return a, fetchIssueTypes(a.client, a.projectID)
+	return a, fetchIssueTypes(a.client, projectID)
+}
+
+// createIssueProject defaults the create flow to the project of the issue
+// under the cursor, falling back to the active project.
+func (a *App) createIssueProject() (string, string) {
+	if sel := a.currentIssue(); sel != nil {
+		key := projectKeyFromIssueKey(sel.Key)
+		if id, ok := a.resolveProjectID(key); ok {
+			return key, id
+		}
+	}
+	return a.projectKey, a.projectID
+}
+
+// projectPicks lists projects with the default project first.
+func projectPicks(projects []jira.Project, defaultKey string) []components.ModalItem {
+	items := make([]components.ModalItem, 0, len(projects))
+	for _, p := range projects {
+		item := components.ModalItem{ID: p.Key, Label: p.Key + " — " + p.Name}
+		if p.Key == defaultKey {
+			items = append([]components.ModalItem{item}, items...)
+			continue
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 func (a *App) handleActionSelect() (tea.Model, tea.Cmd) {

@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/textfuel/lazyjira/v2/pkg/internal/testkit"
 	"github.com/textfuel/lazyjira/v2/pkg/jira"
 	"github.com/textfuel/lazyjira/v2/pkg/jira/jiratest"
 	"github.com/textfuel/lazyjira/v2/pkg/tui/components"
@@ -299,6 +300,69 @@ func TestHandleCreateFormPicker(t *testing.T) {
 		}
 	})
 
+	t.Run("project row opens project picker", func(t *testing.T) {
+		t.Parallel()
+		app := newAppWithFake(t, &jiratest.FakeClient{T: t})
+		app.projectList.SetProjects([]jira.Project{{ID: "1", Key: "PROJ", Name: "Project One"}, {ID: "2", Key: "DEMO", Name: "Demo"}})
+		app.createCtx = createCtx{projectKey: "PROJ"}
+		app.createForm = formWithFields([]components.CreateFormField{
+			{FieldID: "project", Name: "Project", Type: components.CFFieldSingleSelect},
+		})
+
+		_, _ = app.handleCreateFormPicker(components.CreateFormPickerMsg{FieldIndex: 0})
+		if !app.modal.IsVisible() {
+			t.Fatal("project picker should be visible")
+		}
+		if app.onSelect == nil {
+			t.Fatal("onSelect should be set")
+		}
+		cmd := app.onSelect(components.ModalItem{ID: "DEMO"})
+		msg, ok := cmd().(createProjectSelectedMsg)
+		if !ok || msg.projectKey != "DEMO" {
+			t.Errorf("message = %#v, want project AD", msg)
+		}
+	})
+
+	t.Run("issue type row opens type picker", func(t *testing.T) {
+		t.Parallel()
+		app := newAppWithFake(t, &jiratest.FakeClient{T: t})
+		app.createCtx = createCtx{issueTypes: []jira.IssueType{
+			{ID: "1", Name: "Story"},
+			{ID: "2", Name: "Sub-task", Subtask: true},
+		}}
+		app.createForm = formWithFields([]components.CreateFormField{
+			{FieldID: "issuetype", Name: "Issue type", Type: components.CFFieldSingleSelect},
+		})
+
+		_, _ = app.handleCreateFormPicker(components.CreateFormPickerMsg{FieldIndex: 0})
+		if !app.modal.IsVisible() {
+			t.Fatal("type picker should be visible")
+		}
+		cmd := app.onSelect(components.ModalItem{ID: "1", Label: "Story"})
+		msg, ok := cmd().(components.CreateFormTypeSelectedMsg)
+		if !ok || msg.TypeID != "1" {
+			t.Errorf("message = %#v, want type 1", msg)
+		}
+	})
+
+	t.Run("team field stores raw team id", func(t *testing.T) {
+		t.Parallel()
+		app := newAppWithFake(t, &jiratest.FakeClient{T: t})
+		app.teams = []jira.Team{{ID: "team-1", Name: "Platform"}}
+		app.createForm = formWithFields([]components.CreateFormField{
+			{FieldID: "customfield_1", Name: "Team", Type: components.CFFieldTeam},
+		})
+
+		_, _ = app.handleCreateFormPicker(components.CreateFormPickerMsg{FieldIndex: 0})
+		if app.onSelect == nil {
+			t.Fatal("onSelect should be set")
+		}
+		_ = app.onSelect(components.ModalItem{ID: "team-1", Label: "Platform"})
+
+		testkit.AssertEqual(t, "value", app.createForm.FieldAt(0).Value, "team-1")
+		testkit.AssertEqual(t, "display", app.createForm.FieldAt(0).DisplayValue, "Platform")
+	})
+
 	t.Run("priority field with no items fetches priorities", func(t *testing.T) {
 		t.Parallel()
 		fake := &jiratest.FakeClient{T: t}
@@ -468,9 +532,13 @@ func TestHandleCreateFormSubmit(t *testing.T) {
 		return &jira.Issue{Key: "PLAT-99"}, nil
 	}
 	app := newAppWithFake(t, fake)
-	app.createCtx = createCtx{projectKey: testProject, issueTypeID: "10001"}
+	app.createCtx = createCtx{
+		projectKey:  testProject,
+		issueTypeID: "10001",
+		links:       []pendingIssueLink{{linkType: "Container", outwardKey: "PARENT-1"}},
+	}
 
-	fields := map[string]any{"summary": "hi"}
+	fields := map[string]any{"summary": "hi", fldContainedIn: "PARENT-9"}
 	_, cmd := app.handleCreateFormSubmit(components.CreateFormSubmitMsg{Fields: fields})
 
 	if cmd == nil {
@@ -482,6 +550,12 @@ func TestHandleCreateFormSubmit(t *testing.T) {
 	}
 	if _, ok := fields["issuetype"]; !ok {
 		t.Error("issuetype field not injected")
+	}
+	if _, ok := fields[fldContainedIn]; ok {
+		t.Error("containedIn must not be sent as a Jira field")
+	}
+	if len(app.createCtx.links) != 1 || app.createCtx.links[0].outwardKey != "PARENT-9" {
+		t.Errorf("links = %#v, want PARENT-9", app.createCtx.links)
 	}
 }
 
