@@ -541,8 +541,19 @@ func TestHandleCreateFormSubmit(t *testing.T) {
 	fields := map[string]any{"summary": "hi", fldContainedIn: "PARENT-9"}
 	_, cmd := app.handleCreateFormSubmit(components.CreateFormSubmitMsg{Fields: fields})
 
+	if cmd != nil {
+		t.Fatal("submit should wait for confirmation")
+	}
+	if !app.inputModal.IsVisible() {
+		t.Fatal("confirmation prompt should be visible")
+	}
+	if app.pendingCreateFields == nil {
+		t.Fatal("pending create fields should be stored")
+	}
+
+	_, cmd = app.handleInputConfirmed(components.InputConfirmedMsg{Text: "create"})
 	if cmd == nil {
-		t.Fatal("expected create command")
+		t.Fatal("expected create command after confirmation")
 	}
 	project, ok := fields["project"].(map[string]string)
 	if !ok || project["key"] != testProject {
@@ -556,6 +567,38 @@ func TestHandleCreateFormSubmit(t *testing.T) {
 	}
 	if len(app.createCtx.links) != 1 || app.createCtx.links[0].outwardKey != "PARENT-9" {
 		t.Errorf("links = %#v, want PARENT-9", app.createCtx.links)
+	}
+}
+
+func TestHandleCreateFormSubmit_RequiresCreateWord(t *testing.T) {
+	t.Parallel()
+	fake := &jiratest.FakeClient{T: t}
+	app := newAppWithFake(t, fake)
+	app.createCtx = createCtx{projectKey: testProject, issueTypeID: "10001"}
+
+	_, _ = app.handleCreateFormSubmit(components.CreateFormSubmitMsg{Fields: map[string]any{"summary": "hi"}})
+	_, cmd := app.handleInputConfirmed(components.InputConfirmedMsg{Text: "CREATE"})
+
+	if cmd != nil {
+		t.Error("wrong confirmation word must not create")
+	}
+	if app.pendingCreateFields == nil {
+		t.Error("pending create fields should be kept for retry")
+	}
+	if !app.inputModal.IsVisible() {
+		t.Error("confirmation prompt should stay open")
+	}
+}
+
+func TestHandleInputCancelled_ClearsPendingCreate(t *testing.T) {
+	t.Parallel()
+	app := newAppWithFake(t, &jiratest.FakeClient{T: t})
+	app.pendingCreateFields = map[string]any{"summary": "hi"}
+
+	_, _ = app.handleInputCancelled()
+
+	if app.pendingCreateFields != nil {
+		t.Error("pending create fields should be cleared")
 	}
 }
 

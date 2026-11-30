@@ -38,6 +38,7 @@ jira:
 - Project defaults to the cursor issue's project and can be changed in the form.
 - Issue type defaults to the cursor issue's type when available in that project.
 - Changing Project or Issue type re-fetches create metadata and rebuilds the form, keeping values for fields that still exist.
+- Before submitting, you must type `create` exactly to confirm the new issue.
 
 ## Copied fields
 

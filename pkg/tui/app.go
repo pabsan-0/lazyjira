@@ -169,8 +169,9 @@ type App struct {
 	editContext  editCtx
 
 	// pendingMention holds a write deferred until the user cache is loaded.
-	pendingMention *pendingMention
-	converter      ADFConverter
+	pendingMention      *pendingMention
+	pendingCreateFields map[string]any
+	converter           ADFConverter
 
 	onSelect    onSelectFunc
 	onChecklist onChecklistFunc

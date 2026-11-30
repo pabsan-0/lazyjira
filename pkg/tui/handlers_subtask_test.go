@@ -282,6 +282,7 @@ func TestHandleCreateFormSubmit_InjectsParent(t *testing.T) {
 
 	fields := map[string]any{"summary": "hi"}
 	_, _ = app.handleCreateFormSubmit(components.CreateFormSubmitMsg{Fields: fields})
+	_, _ = app.handleInputConfirmed(components.InputConfirmedMsg{Text: "create"})
 
 	parent, ok := fields["parent"].(map[string]string)
 	if !ok || parent["key"] != testKey {

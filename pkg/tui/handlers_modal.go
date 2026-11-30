@@ -140,6 +140,16 @@ func (a *App) handleDiffCancelled() (tea.Model, tea.Cmd) {
 
 // handleInputConfirmed processes text input results (summary, field, branch).
 func (a *App) handleInputConfirmed(msg components.InputConfirmedMsg) (tea.Model, tea.Cmd) {
+	if a.pendingCreateFields != nil {
+		if strings.TrimSpace(msg.Text) != "create" {
+			a.statusPanel.SetError(`Type "create" exactly to confirm`)
+			a.inputModal.Show("Type create to confirm", "")
+			return a, nil
+		}
+		fields := a.pendingCreateFields
+		a.pendingCreateFields = nil
+		return a, a.submitCreateFields(fields)
+	}
 	ctx := a.editContext
 	a.editContext = editCtx{}
 	switch ctx.kind { //nolint:exhaustive
@@ -179,6 +189,11 @@ func (a *App) handleInputConfirmed(msg components.InputConfirmedMsg) (tea.Model,
 
 // handleInputCancelled clears edit context
 func (a *App) handleInputCancelled() (tea.Model, tea.Cmd) {
+	if a.pendingCreateFields != nil {
+		a.pendingCreateFields = nil
+		a.createForm.Resume()
+		return a, nil
+	}
 	if a.editContext.kind == editCreateField {
 		a.createForm.Resume()
 	}
@@ -437,18 +452,26 @@ func (a *App) handleCreateFormUserChecklist(field *components.CreateFormField, i
 
 // handleCreateFormSubmit sends create issue request
 func (a *App) handleCreateFormSubmit(msg components.CreateFormSubmitMsg) (tea.Model, tea.Cmd) {
-	if raw, ok := msg.Fields[fldContainedIn]; ok {
+	a.pendingCreateFields = msg.Fields
+	a.createForm.Pause()
+	a.inputModal.Show(`Type "create" to confirm`, "")
+	return a, nil
+}
+
+// submitCreateFields sends the confirmed create form.
+func (a *App) submitCreateFields(fields map[string]any) tea.Cmd {
+	if raw, ok := fields[fldContainedIn]; ok {
 		a.createCtx.links = linksFromForm(raw, a.createCtx.links)
-		delete(msg.Fields, fldContainedIn)
+		delete(fields, fldContainedIn)
 	}
-	msg.Fields["project"] = map[string]string{"key": a.createCtx.projectKey}
-	msg.Fields["issuetype"] = map[string]string{"id": a.createCtx.issueTypeID}
+	fields["project"] = map[string]string{"key": a.createCtx.projectKey}
+	fields["issuetype"] = map[string]string{"id": a.createCtx.issueTypeID}
 	if a.createCtx.parentKey != "" {
-		msg.Fields["parent"] = map[string]string{"key": a.createCtx.parentKey}
+		fields["parent"] = map[string]string{"key": a.createCtx.parentKey}
 	}
 	a.createForm.SetLoading(true)
 	*a.logFlag = true
-	return a, createIssue(a.client, msg.Fields)
+	return createIssue(a.client, fields)
 }
 
 // handleExpandBlock shows expanded content in a read-only modal.
