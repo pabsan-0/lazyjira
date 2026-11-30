@@ -2,6 +2,7 @@ package components
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -39,6 +40,7 @@ type CreateFormField struct {
 	AllowedValues []ModalItem
 	HasError      bool
 	SchemaItems   string
+	Number        bool
 }
 
 const (
@@ -47,6 +49,7 @@ const (
 	CFFieldPerson
 	CFFieldSingleText
 	CFFieldMultiText
+	CFFieldTeam
 )
 
 type CreateFormTypeSelectedMsg struct {
@@ -159,6 +162,69 @@ func (f *CreateForm) ShowForm(fields []CreateFormField, issueTypeName, projectKe
 			f.descIdx = i
 		default:
 			f.fieldIndices = append(f.fieldIndices, i)
+		}
+	}
+}
+
+// SavedFormField is a field value captured before rebuilding the form.
+type SavedFormField struct {
+	Value   any
+	Display string
+}
+
+// CreateFormSnapshot captures entered values so the form can be rebuilt after
+// a project or issue-type change.
+type CreateFormSnapshot struct {
+	Summary string
+	Fields  map[string]SavedFormField
+}
+
+// Snapshot returns the current form values keyed by field ID.
+func (f *CreateForm) Snapshot() CreateFormSnapshot {
+	snap := CreateFormSnapshot{Fields: make(map[string]SavedFormField, len(f.allFields))}
+	for _, fld := range f.allFields {
+		if fld.FieldID == "summary" {
+			snap.Summary = string(f.summaryText)
+			continue
+		}
+		snap.Fields[fld.FieldID] = SavedFormField{Value: fld.Value, Display: fld.DisplayValue}
+	}
+	return snap
+}
+
+// Restore copies snapshot values onto the current fields. Fields that no
+// longer exist are dropped; project and issue type keep their new values.
+func (f *CreateForm) Restore(snap CreateFormSnapshot) {
+	for i := range f.allFields {
+		fid := f.allFields[i].FieldID
+		if fid == "project" || fid == "issuetype" {
+			continue
+		}
+		if fid == "summary" {
+			f.SetFieldValue(i, snap.Summary, snap.Summary)
+			continue
+		}
+		saved, ok := snap.Fields[fid]
+		if !ok {
+			continue
+		}
+		f.allFields[i].Value = saved.Value
+		f.allFields[i].DisplayValue = saved.Display
+		f.allFields[i].HasError = false
+	}
+}
+
+// UseTeamTextFallback turns team pickers into text inputs so issue creation
+// still works when the Teams API is unavailable.
+func (f *CreateForm) UseTeamTextFallback() {
+	for i := range f.allFields {
+		if f.allFields[i].Type != CFFieldTeam {
+			continue
+		}
+		f.allFields[i].Type = CFFieldSingleText
+		f.allFields[i].AllowedValues = nil
+		if f.allFields[i].DisplayValue == "None" {
+			f.allFields[i].DisplayValue = ""
 		}
 	}
 }
@@ -638,7 +704,7 @@ func (f *CreateForm) editCurrentField(filtered []int) (tea.Cmd, bool) {
 		return func() tea.Msg { return CreateFormEditTextMsg{FieldIndex: idx} }, true
 	case CFFieldMultiText:
 		return func() tea.Msg { return CreateFormEditExternalMsg{FieldIndex: idx} }, true
-	case CFFieldSingleSelect, CFFieldPerson:
+	case CFFieldSingleSelect, CFFieldPerson, CFFieldTeam:
 		if len(field.AllowedValues) > 0 {
 			return func() tea.Msg {
 				return CreateFormPickerMsg{FieldIndex: idx, Items: field.AllowedValues}
@@ -653,6 +719,28 @@ func (f *CreateForm) editCurrentField(filtered []int) (tea.Cmd, bool) {
 		}, true
 	}
 	return nil, true
+}
+
+// numericFieldValue coerces text input for number-typed Jira fields into a
+// JSON number.
+func numericFieldValue(v any) (any, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		if err != nil {
+			return nil, false
+		}
+		return parsed, true
+	}
+	return nil, false
 }
 
 func (f *CreateForm) submitForm() (tea.Cmd, bool) {
@@ -688,9 +776,16 @@ func (f *CreateForm) submitForm() (tea.Cmd, bool) {
 
 	fieldsMap := make(map[string]any)
 	for _, fld := range f.allFields {
-		if fld.Value != nil {
-			fieldsMap[fld.FieldID] = fld.Value
+		if fld.Value == nil {
+			continue
 		}
+		if fld.Number {
+			if n, ok := numericFieldValue(fld.Value); ok {
+				fieldsMap[fld.FieldID] = n
+				continue
+			}
+		}
+		fieldsMap[fld.FieldID] = fld.Value
 	}
 	return func() tea.Msg { return CreateFormSubmitMsg{Fields: fieldsMap} }, true
 }

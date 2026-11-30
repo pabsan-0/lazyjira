@@ -329,24 +329,18 @@ func (a *App) handleComponentsLoaded(msg componentsLoadedMsg) (tea.Model, tea.Cm
 func (a *App) handleIssueTypesLoaded(msg issueTypesLoadedMsg) (tea.Model, tea.Cmd) {
 	if a.createCtx.intent {
 		a.createCtx.intent = false
-		subtaskOnly := a.createCtx.parentKey != ""
-		items := make([]components.ModalItem, 0, len(msg.issueTypes))
-		for _, t := range msg.issueTypes {
-			if t.Subtask == subtaskOnly {
-				items = append(items, components.ModalItem{ID: t.ID, Label: t.Name})
-			}
+		a.createCtx.issueTypes = msg.issueTypes
+		pick := a.defaultCreateType(msg.issueTypes)
+		if pick == nil {
+			a.statusPanel.SetError("No creatable issue types in " + a.createCtx.projectKey)
+			a.createForm.Hide()
+			a.createCtx = createCtx{}
+			return a, nil
 		}
-		a.onSelect = func(item components.ModalItem) tea.Cmd {
-			return func() tea.Msg {
-				return components.CreateFormTypeSelectedMsg{TypeID: item.ID, TypeName: item.Label}
-			}
-		}
-		title := "Select issue type"
-		if subtaskOnly {
-			title = "Select subtask type"
-		}
-		a.modal.Show(title, items)
-		return a, nil
+		return a.handleCreateFormTypeSelected(components.CreateFormTypeSelectedMsg{
+			TypeID:   pick.ID,
+			TypeName: pick.Name,
+		})
 	}
 	items := make([]components.ModalItem, 0, len(msg.issueTypes))
 	for _, t := range msg.issueTypes {
@@ -354,6 +348,35 @@ func (a *App) handleIssueTypesLoaded(msg issueTypesLoadedMsg) (tea.Model, tea.Cm
 	}
 	a.modal.Show("Issue Type", items)
 	return a, nil
+}
+
+// defaultCreateType keeps the source issue type when it exists in the project,
+// otherwise the first creatable type (subtask types for a subtask).
+func (a *App) defaultCreateType(types []jira.IssueType) *jira.IssueType {
+	subtaskOnly := a.createCtx.parentKey != ""
+	var first *jira.IssueType
+	for i := range types {
+		if types[i].Subtask != subtaskOnly {
+			continue
+		}
+		if a.createCtx.issueTypeID != "" && types[i].ID == a.createCtx.issueTypeID {
+			return &types[i]
+		}
+		if first == nil {
+			first = &types[i]
+		}
+	}
+	return first
+}
+
+func createTypeItems(types []jira.IssueType, subtaskOnly bool) []components.ModalItem {
+	items := make([]components.ModalItem, 0, len(types))
+	for _, t := range types {
+		if t.Subtask == subtaskOnly {
+			items = append(items, components.ModalItem{ID: t.ID, Label: t.Name})
+		}
+	}
+	return items
 }
 
 // handleProjectsLoaded processes the project list from API
@@ -447,12 +470,33 @@ func (a *App) handleBatchPrefetched(msg batchPrefetchedMsg) (tea.Model, tea.Cmd)
 	return a, nil
 }
 
+// handleCreateProjectSelected sets the chosen project and loads its issue types.
+func (a *App) handleCreateProjectSelected(msg createProjectSelectedMsg) (tea.Model, tea.Cmd) {
+	projectID, ok := a.resolveProjectID(msg.projectKey)
+	if !ok {
+		a.statusPanel.SetError("Cannot create issue in " + msg.projectKey + ": project not found")
+		return a, nil
+	}
+	a.createCtx.projectKey = msg.projectKey
+	a.createCtx.projectID = projectID
+	a.createCtx.intent = true
+	a.createCtx.issueTypes = nil
+	if a.createForm.IsVisible() {
+		a.createForm.SetLoading(true)
+	}
+	*a.logFlag = true
+	return a, fetchIssueTypes(a.client, projectID)
+}
+
 // handleCreateFormTypeSelected fetches create metadata for selected type
 func (a *App) handleCreateFormTypeSelected(msg components.CreateFormTypeSelectedMsg) (tea.Model, tea.Cmd) {
 	a.createCtx.issueTypeID = msg.TypeID
 	a.createCtx.issueTypeName = msg.TypeName
 	cacheKey := a.createCtx.projectKey + ":" + msg.TypeID
 	if cached, ok := a.createMetaCache[cacheKey]; ok {
+		if a.createForm.IsVisible() {
+			a.createForm.SetLoading(true)
+		}
 		return a.handleCreateMetaLoaded(createMetaLoadedMsg{fields: cached})
 	}
 	a.createForm.SetLoading(true)
@@ -479,22 +523,31 @@ func (a *App) handleCreateMetaLoaded(msg createMetaLoadedMsg) (tea.Model, tea.Cm
 	if _, ok := a.createMetaCache[cacheKey]; !ok {
 		a.createMetaCache[cacheKey] = msg.fields
 	}
-	fields := a.buildCreateFields(msg.fields)
+	rebuild := a.createForm.IsVisible()
+	var snap components.CreateFormSnapshot
+	if rebuild {
+		snap = a.createForm.Snapshot()
+	}
 
-	if a.cfg.GUI.ShouldPrefillFromTab() {
-		tab := a.issuesList.ActiveTab()
-		if tab.JQL != "" {
-			jql := resolveTabJQL(tab, a.projectKey, a.cfg.Jira.Email)
-			prefill := ParseJQLPrefill(jql)
-			ApplyPrefill(fields, prefill, a.currentUser, a.isCloud)
+	fields := a.buildCreateFields(msg.fields)
+	if !rebuild {
+		if a.cfg.GUI.ShouldPrefillFromTab() {
+			tab := a.issuesList.ActiveTab()
+			if tab.JQL != "" {
+				jql := resolveTabJQL(tab, a.projectKey, a.cfg.Jira.Email)
+				prefill := ParseJQLPrefill(jql)
+				ApplyPrefill(fields, prefill, a.currentUser, a.isCloud)
+			}
+		}
+		if src := a.createCtx.sourceIssue; src != nil {
+			applySourcePrefill(fields, src, a.isCloud)
 		}
 	}
 
-	if src := a.createCtx.duplicateFrom; src != nil {
-		applyDuplicatePrefill(fields, src, a.isCloud)
-	}
-
 	a.createForm.ShowForm(fields, a.createCtx.issueTypeName, a.createCtx.projectKey)
+	if rebuild {
+		a.createForm.Restore(snap)
+	}
 
 	var cmds []tea.Cmd
 	if _, ok := a.usersCache[a.projectKey]; !ok {
@@ -506,68 +559,340 @@ func (a *App) handleCreateMetaLoaded(msg createMetaLoadedMsg) (tea.Model, tea.Cm
 	return a, nil
 }
 
-// applyDuplicatePrefill copies field values from a source issue to form fields
-func applyDuplicatePrefill(fields []components.CreateFormField, src *jira.Issue, isCloud bool) {
+// skipSourcePrefill lists fields that cannot or should not be copied into a
+// create form. Only fields present in the target create metadata are ever
+// considered; this is a safety net for fields Jira exposes but create doesn't
+// meaningfully accept.
+var skipSourcePrefill = map[string]bool{
+	"summary": true, "description": true, "project": true, "issuetype": true,
+	fldContainedIn: true,
+	"status":       true, "resolution": true, "resolutiondate": true,
+	"created": true, "updated": true, "creator": true,
+	"key": true, "parent": true,
+	"attachment": true, "issuelinks": true, "subtasks": true,
+	"comment": true, "worklog": true, "watches": true, "votes": true,
+	"timespent": true, "timeSpent": true, "aggregatetimespent": true,
+	"aggregateprogress": true, "progress": true, "workratio": true,
+	"lastViewed": true, "thumbnail": true,
+	"aggregatetimeoriginalestimate": true, "aggregatetimeestimate": true,
+}
+
+// containedInLinks captures the "is contained in" relationships of the source
+// issue so a newly created issue can inherit the same containers.
+func containedInLinks(issue *jira.Issue) []pendingIssueLink {
+	if issue == nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var links []pendingIssueLink
+	for _, link := range issue.IssueLinks {
+		if link.Type == nil || link.InwardIssue == nil || link.Type.Name == "" {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(link.Type.Inward), "is contained in") &&
+			!strings.EqualFold(strings.TrimSpace(link.Type.Name), "is contained in") {
+			continue
+		}
+		key := link.Type.Name + "\x00" + link.InwardIssue.Key
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		links = append(links, pendingIssueLink{linkType: link.Type.Name, containerKey: link.InwardIssue.Key})
+	}
+	return links
+}
+
+func containedInKeys(links []pendingIssueLink) string {
+	keys := make([]string, 0, len(links))
+	for _, link := range links {
+		if link.containerKey != "" {
+			keys = append(keys, link.containerKey)
+		}
+	}
+	return strings.Join(keys, ", ")
+}
+
+// linksFromForm parses the editable "Contained in" row back into links.
+func linksFromForm(raw any, existing []pendingIssueLink) []pendingIssueLink {
+	text, _ := raw.(string)
+	text = strings.TrimSpace(text)
+	if text == "" || strings.EqualFold(text, "None") {
+		return nil
+	}
+	if len(existing) == 0 || existing[0].linkType == "" {
+		return nil
+	}
+	linkType := existing[0].linkType
+	var links []pendingIssueLink
+	for _, key := range strings.Fields(strings.ReplaceAll(text, ",", " ")) {
+		links = append(links, pendingIssueLink{linkType: linkType, containerKey: key})
+	}
+	return links
+}
+
+// applySourcePrefill copies as many target create fields as possible from the
+// source issue.
+func applySourcePrefill(fields []components.CreateFormField, src *jira.Issue, isCloud bool) {
 	for i := range fields {
-		switch fields[i].FieldID {
-		case "summary":
-			fields[i].DisplayValue = "Copy of " + src.Summary
-			fields[i].Value = "Copy of " + src.Summary
-		case "description":
-			fields[i].DisplayValue = src.Description
-			if src.DescriptionADF != nil {
-				fields[i].Value = stripADFMedia(src.DescriptionADF)
-			} else {
-				fields[i].Value = src.Description
+		fid := fields[i].FieldID
+		if skipSourcePrefill[fid] {
+			continue
+		}
+
+		raw, ok := src.RawFields[fid]
+		if !ok && strings.HasPrefix(fid, "customfield_") {
+			raw, ok = src.CustomFields[fid]
+		}
+		if !ok || raw == nil {
+			if val, display, ok := typedSourceValue(fid, src, isCloud); ok {
+				fields[i].Value = val
+				fields[i].DisplayValue = display
 			}
-		case fldPriority:
-			if src.Priority != nil {
-				fields[i].DisplayValue = src.Priority.Name
-				fields[i].Value = map[string]string{"id": src.Priority.ID}
+			continue
+		}
+
+		val, display := sourceFieldValue(fields[i], raw, isCloud)
+		if val == nil || display == "" {
+			continue
+		}
+		fields[i].Value = val
+		fields[i].DisplayValue = display
+	}
+}
+
+// typedSourceValue is the fallback for sources built without RawFields (for
+// example a search row that was never opened).
+func typedSourceValue(fid string, src *jira.Issue, isCloud bool) (any, string, bool) {
+	switch fid {
+	case fldPriority:
+		if src.Priority != nil {
+			return map[string]string{"id": src.Priority.ID}, src.Priority.Name, true
+		}
+	case fldAssignee:
+		if src.Assignee != nil {
+			return personRef(src.Assignee.AccountID, isCloud), src.Assignee.DisplayName, true
+		}
+	case fldReporter:
+		if src.Reporter != nil {
+			return personRef(src.Reporter.AccountID, isCloud), src.Reporter.DisplayName, true
+		}
+	case fldLabels:
+		if len(src.Labels) > 0 {
+			return src.Labels, strings.Join(src.Labels, ", "), true
+		}
+	case fldComponents:
+		if len(src.Components) > 0 {
+			ids := make([]map[string]string, 0, len(src.Components))
+			names := make([]string, 0, len(src.Components))
+			for _, c := range src.Components {
+				ids = append(ids, map[string]string{"id": c.ID})
+				names = append(names, c.Name)
 			}
-		case fldAssignee:
-			if src.Assignee != nil {
-				fields[i].DisplayValue = src.Assignee.DisplayName
-				key := fldName
-				if isCloud {
-					key = fldAccountID
-				}
-				fields[i].Value = map[string]string{key: src.Assignee.AccountID}
-			}
-		case fldLabels:
-			if len(src.Labels) > 0 {
-				fields[i].DisplayValue = strings.Join(src.Labels, ", ")
-				fields[i].Value = src.Labels
-			}
-		case fldComponents:
-			if len(src.Components) > 0 {
-				comps := make([]map[string]string, 0, len(src.Components))
-				names := make([]string, 0, len(src.Components))
-				for _, c := range src.Components {
-					comps = append(comps, map[string]string{"id": c.ID})
-					names = append(names, c.Name)
-				}
-				fields[i].DisplayValue = strings.Join(names, ", ")
-				fields[i].Value = comps
-			}
-		case fldSprint:
-			if src.Sprint != nil {
-				fields[i].DisplayValue = src.Sprint.Name
-				fields[i].Value = map[string]string{"id": strconv.Itoa(src.Sprint.ID)}
-			}
-		default:
-			if strings.HasPrefix(fields[i].FieldID, "customfield_") {
-				if val, ok := src.CustomFields[fields[i].FieldID]; ok {
-					display := formatCustomVal(val)
-					if display == "" {
-						continue
-					}
-					fields[i].Value = val
-					fields[i].DisplayValue = display
-				}
+			return ids, strings.Join(names, ", "), true
+		}
+	case fldSprint:
+		if src.Sprint != nil {
+			return map[string]string{"id": strconv.Itoa(src.Sprint.ID)}, src.Sprint.Name, true
+		}
+	}
+	return nil, "", false
+}
+
+func personRef(id string, isCloud bool) map[string]string {
+	key := fldName
+	if isCloud {
+		key = fldAccountID
+	}
+	return map[string]string{key: id}
+}
+
+// sourceFieldValue converts a raw GET issue value into the shape the create
+// form submit expects.
+func sourceFieldValue(field components.CreateFormField, raw any, isCloud bool) (any, string) {
+	if field.FieldID == "timetracking" {
+		if m, ok := raw.(map[string]any); ok {
+			display := firstString(m["originalEstimate"], m["remainingEstimate"])
+			if display != "" {
+				return m, display
 			}
 		}
 	}
+	switch field.Type {
+	case components.CFFieldPerson:
+		return sourcePersonValue(raw, isCloud)
+	case components.CFFieldTeam:
+		id, name, ok := resolveAllowed(field, raw)
+		if !ok || id == "" {
+			return nil, ""
+		}
+		return id, name
+	case components.CFFieldMultiSelect:
+		return sourceMultiValue(field, raw)
+	case components.CFFieldSingleSelect:
+		id, name, ok := resolveAllowed(field, raw)
+		if !ok || id == "" {
+			return nil, ""
+		}
+		return map[string]string{"id": id}, name
+	case components.CFFieldMultiText:
+		s := rawStringValue(raw)
+		if s == "" {
+			return nil, ""
+		}
+		return s, s
+	default:
+		switch v := raw.(type) {
+		case string:
+			if v == "" {
+				return nil, ""
+			}
+			return v, v
+		case float64:
+			return v, fmt.Sprintf("%g", v)
+		case bool:
+			return v, strconv.FormatBool(v)
+		}
+		if id, name, ok := resolveAllowed(field, raw); ok && id != "" {
+			return id, name
+		}
+		s := rawStringValue(raw)
+		if s == "" {
+			return nil, ""
+		}
+		return s, s
+	}
+}
+
+func sourcePersonValue(raw any, isCloud bool) (any, string) {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		id := rawStringValue(raw)
+		if id == "" {
+			return nil, ""
+		}
+		return personRef(id, isCloud), id
+	}
+	id := firstString(m["accountId"], m["name"], m["id"])
+	if id == "" {
+		return nil, ""
+	}
+	display := firstString(m["displayName"], m["name"], m["accountId"], id)
+	return personRef(id, isCloud), display
+}
+
+func sourceMultiValue(field components.CreateFormField, raw any) (any, string) {
+	arr, ok := raw.([]any)
+	if !ok {
+		id, name, ok := resolveAllowed(field, raw)
+		if !ok || id == "" {
+			return nil, ""
+		}
+		return []map[string]string{{"id": id}}, name
+	}
+
+	hasMaps := false
+	for _, item := range arr {
+		if _, ok := item.(map[string]any); ok {
+			hasMaps = true
+			break
+		}
+	}
+	if hasMaps {
+		ids := make([]map[string]string, 0, len(arr))
+		names := make([]string, 0, len(arr))
+		for _, item := range arr {
+			id, name, ok := resolveAllowed(field, item)
+			if !ok || id == "" {
+				continue
+			}
+			ids = append(ids, map[string]string{"id": id})
+			names = append(names, name)
+		}
+		if len(ids) == 0 {
+			return nil, ""
+		}
+		return ids, strings.Join(names, ", ")
+	}
+
+	strs := make([]string, 0, len(arr))
+	names := make([]string, 0, len(arr))
+	for _, item := range arr {
+		s := rawStringValue(item)
+		if s == "" {
+			continue
+		}
+		strs = append(strs, s)
+		names = append(names, s)
+	}
+	if len(strs) == 0 {
+		return nil, ""
+	}
+	return strs, strings.Join(names, ", ")
+}
+
+// resolveAllowed maps a raw GET value to an allowed target value by ID or label.
+func resolveAllowed(field components.CreateFormField, raw any) (string, string, bool) {
+	id, name := rawIDName(raw)
+	if len(field.AllowedValues) == 0 {
+		if id == "" {
+			id = name
+		}
+		return id, name, id != ""
+	}
+	for _, av := range field.AllowedValues {
+		if id != "" && av.ID == id {
+			return av.ID, av.Label, true
+		}
+	}
+	if name != "" {
+		for _, av := range field.AllowedValues {
+			if strings.EqualFold(av.Label, name) {
+				return av.ID, av.Label, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func rawIDName(raw any) (string, string) {
+	switch m := raw.(type) {
+	case map[string]any:
+		id := firstString(m["id"], m["key"])
+		name := firstString(m["name"], m["value"], m["displayName"], id)
+		return id, name
+	case string:
+		return m, m
+	case float64:
+		s := fmt.Sprintf("%g", m)
+		return s, s
+	}
+	return "", ""
+}
+
+func rawStringValue(raw any) string {
+	switch v := raw.(type) {
+	case string:
+		return v
+	case float64:
+		return fmt.Sprintf("%g", v)
+	case bool:
+		return strconv.FormatBool(v)
+	case map[string]any:
+		if s := firstString(v["value"], v["name"], v["displayName"]); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func firstString(values ...any) string {
+	for _, v := range values {
+		if s, ok := v.(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // stripADFMedia removes media nodes from ADF that reference source issue attachments
@@ -660,6 +985,34 @@ func (a *App) buildCreateFields(meta []jira.CreateMetaField) []components.Create
 	added := make(map[string]bool)
 	var fields []components.CreateFormField
 
+	if a.createCtx.parentKey == "" {
+		fields = append(fields, components.CreateFormField{
+			Name:         "Project",
+			FieldID:      "project",
+			Type:         components.CFFieldSingleSelect,
+			Required:     true,
+			Value:        map[string]string{"key": a.createCtx.projectKey},
+			DisplayValue: a.createCtx.projectKey,
+		})
+	}
+	fields = append(fields, components.CreateFormField{
+		Name:         "Issue type",
+		FieldID:      "issuetype",
+		Type:         components.CFFieldSingleSelect,
+		Required:     true,
+		Value:        map[string]string{"id": a.createCtx.issueTypeID},
+		DisplayValue: a.createCtx.issueTypeName,
+	})
+	if keys := containedInKeys(a.createCtx.links); keys != "" {
+		fields = append(fields, components.CreateFormField{
+			Name:         "Contained in",
+			FieldID:      fldContainedIn,
+			Type:         components.CFFieldSingleText,
+			Value:        keys,
+			DisplayValue: keys,
+		})
+	}
+
 	for _, fid := range knownOrder {
 		mf, ok := metaMap[fid]
 		if !ok {
@@ -676,9 +1029,9 @@ func (a *App) buildCreateFields(meta []jira.CreateMetaField) []components.Create
 		added[fid] = true
 	}
 
-	cfgNames := make(map[string]string)
+	cfgFields := make(map[string]config.FieldConfig)
 	for _, cf := range a.cfg.Fields {
-		cfgNames[cf.ID] = cf.Name
+		cfgFields[cf.ID] = cf
 	}
 
 	var remaining []jira.CreateMetaField
@@ -686,7 +1039,7 @@ func (a *App) buildCreateFields(meta []jira.CreateMetaField) []components.Create
 		if added[mf.FieldID] || skipCreateFields[mf.FieldID] {
 			continue
 		}
-		if !supportedSchemaTypes[mf.Schema.Type] {
+		if !supportedSchemaTypes[mf.Schema.Type] && cfgFields[mf.FieldID].Type != "team" {
 			continue
 		}
 		remaining = append(remaining, mf)
@@ -699,10 +1052,30 @@ func (a *App) buildCreateFields(meta []jira.CreateMetaField) []components.Create
 	})
 	for _, mf := range remaining {
 		ff := a.metaToFormField(mf)
-		if name, ok := cfgNames[mf.FieldID]; ok {
+		if name := cfgFields[mf.FieldID].Name; name != "" {
 			ff.Name = name
 		}
 		fields = append(fields, ff)
+	}
+
+	// Configured team fields may not be returned by create metadata (the
+	// Atlassian Teams field uses an unsupported schema type).
+	for _, cf := range a.cfg.Fields {
+		if cf.Type != "team" || added[cf.ID] {
+			continue
+		}
+		if _, ok := metaMap[cf.ID]; ok {
+			continue
+		}
+		name := cf.Name
+		if name == "" {
+			name = cf.ID
+		}
+		fields = append(fields, a.metaToFormField(jira.CreateMetaField{
+			FieldID: cf.ID,
+			Name:    name,
+			Schema:  jira.CreateMetaSchema{Type: "team"},
+		}))
 	}
 
 	return fields
@@ -716,7 +1089,23 @@ const (
 // metaToFormField converts one CreateMetaField to CreateFormField
 func (a *App) metaToFormField(mf jira.CreateMetaField) components.CreateFormField {
 	ft := components.CFFieldSingleText
+	cfgType := a.configuredFieldType(mf.FieldID)
 	switch {
+	case cfgType == "team":
+		ft = components.CFFieldTeam
+		if a.teamFetchFailed {
+			ft = components.CFFieldSingleText
+		}
+	case cfgType == "select":
+		ft = components.CFFieldSingleSelect
+	case cfgType == "multiselect":
+		ft = components.CFFieldMultiSelect
+	case cfgType == schemaUser:
+		ft = components.CFFieldPerson
+	case cfgType == "text":
+		ft = components.CFFieldSingleText
+	case cfgType == "textarea":
+		ft = components.CFFieldMultiText
 	case mf.Schema.System == "description":
 		ft = components.CFFieldMultiText
 	case mf.Schema.System == fldPriority || mf.Schema.System == "issuetype" || mf.Schema.System == fldSprint:
@@ -747,6 +1136,9 @@ func (a *App) metaToFormField(mf jira.CreateMetaField) components.CreateFormFiel
 	for _, v := range mf.AllowedValues {
 		allowed = append(allowed, components.ModalItem{ID: v.ID, Label: v.Name})
 	}
+	if ft == components.CFFieldTeam {
+		allowed = teamItems(a.teams)
+	}
 
 	ff := components.CreateFormField{
 		Name:          mf.Name,
@@ -755,6 +1147,7 @@ func (a *App) metaToFormField(mf jira.CreateMetaField) components.CreateFormFiel
 		Required:      mf.Required,
 		AllowedValues: allowed,
 		SchemaItems:   mf.Schema.Items,
+		Number:        mf.Schema.Type == "number",
 	}
 
 	// Default the reporter to the current user, matching Jira's own behaviour
@@ -775,8 +1168,62 @@ func (a *App) metaToFormField(mf jira.CreateMetaField) components.CreateFormFiel
 	return ff
 }
 
+func (a *App) hasTeamField() bool {
+	for _, f := range a.cfg.Fields {
+		if f.Type == "team" {
+			return true
+		}
+	}
+	return false
+}
+
+func teamItems(teams []jira.Team) []components.ModalItem {
+	items := make([]components.ModalItem, 0, len(teams))
+	for _, team := range teams {
+		items = append(items, components.ModalItem{ID: team.ID, Label: team.Name})
+	}
+	return items
+}
+
+// showTeamPicker opens the team picker, fetching teams first when the startup
+// cache is not ready yet.
+func (a *App) showTeamPicker(title string) (tea.Model, tea.Cmd) {
+	if len(a.teams) > 0 {
+		a.modal.Show(title, teamItems(a.teams))
+		return a, nil
+	}
+	a.pendingTeamPick = title
+	return a, fetchTeams(a.client)
+}
+
+// handleTeamsLoaded caches team options and opens any picker waiting on them.
+func (a *App) handleTeamsLoaded(msg teamsLoadedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil || len(msg.teams) == 0 {
+		a.teamFetchFailed = true
+		a.pendingTeamPick = ""
+		if a.createForm.IsVisible() {
+			a.createForm.UseTeamTextFallback()
+			a.createForm.Resume()
+		}
+		reason := "no teams returned"
+		if msg.err != nil {
+			reason = msg.err.Error()
+		}
+		a.statusPanel.SetError("load teams: " + reason + " (enter the team ID as text)")
+		return a, nil
+	}
+	a.teams = msg.teams
+	a.teamFetchFailed = false
+	if title := a.pendingTeamPick; title != "" {
+		a.pendingTeamPick = ""
+		a.modal.Show(title, teamItems(a.teams))
+	}
+	return a, nil
+}
+
 // handleIssueCreated closes form and refreshes issue list
 func (a *App) handleIssueCreated(msg issueCreatedMsg) (tea.Model, tea.Cmd) {
+	pending := a.createCtx.links
 	a.createForm.Hide()
 	a.createCtx = createCtx{}
 	if msg.issue != nil {
@@ -785,7 +1232,11 @@ func (a *App) handleIssueCreated(msg issueCreatedMsg) (tea.Model, tea.Cmd) {
 			a.gitDetectedKey = msg.issue.Key
 			a.detailView.SetIssue(nil)
 		}
-		return a, tea.Batch(a.fetchActiveTab(), fetchIssueDetail(a.client, msg.issue.Key))
+		cmds := []tea.Cmd{a.fetchActiveTab(), fetchIssueDetail(a.client, msg.issue.Key)}
+		for _, link := range pending {
+			cmds = append(cmds, addIssueLink(a.client, link.linkType, link.containerKey, msg.issue.Key))
+		}
+		return a, tea.Batch(cmds...)
 	}
 	return a, a.fetchActiveTab()
 }

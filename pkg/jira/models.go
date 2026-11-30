@@ -64,6 +64,9 @@ type Issue struct {
 	Changelog      []ChangelogEntry `json:"-"`
 	Transitions    []Transition     `json:"-"`
 	CustomFields   map[string]any   `json:"-"`
+	// RawFields holds every field returned by GET /issue/{key}, keyed by field
+	// ID. Used to prefill a create form from an existing issue.
+	RawFields map[string]any `json:"-"`
 }
 
 // ChangelogEntry represents a single change in issue history
@@ -206,4 +209,10 @@ type CreateMetaSchema struct {
 type CreateMetaValue struct {
 	ID   string
 	Name string
+}
+
+// Team is an Atlassian Team usable as a Team custom field value.
+type Team struct {
+	ID   string `json:"teamId"`
+	Name string `json:"displayName"`
 }

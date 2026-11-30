@@ -82,6 +82,13 @@ type CreateIssueCall struct {
 	Fields map[string]any
 }
 
+type AddIssueLinkCall struct {
+	Ctx        context.Context
+	LinkType   string
+	InwardKey  string
+	OutwardKey string
+}
+
 type GetCreateMetaCall struct {
 	Ctx         context.Context
 	ProjectKey  string
@@ -159,10 +166,12 @@ type FakeClient struct {
 	GetBoardIssuesFunc                func(ctx context.Context, boardID int, jql string) ([]jira.Issue, error)
 	GetChildrenFunc                   func(ctx context.Context, parentKey string) ([]jira.Issue, error)
 	UpdateIssueFunc                   func(ctx context.Context, key string, fields map[string]any) error
+	AddIssueLinkFunc                  func(ctx context.Context, linkType, inwardKey, outwardKey string) error
 	RemoveIssueParentFunc             func(ctx context.Context, key string) error
 	GetPrioritiesFunc                 func(ctx context.Context) ([]jira.Priority, error)
 	CreateIssueFunc                   func(ctx context.Context, fields map[string]any) (*jira.Issue, error)
 	GetCreateMetaFunc                 func(ctx context.Context, projectKey, issueTypeID string) ([]jira.CreateMetaField, error)
+	GetTeamsFunc                      func(ctx context.Context) ([]jira.Team, error)
 	GetCommentsFunc                   func(ctx context.Context, key string) ([]jira.Comment, error)
 	GetMyselfFunc                     func(ctx context.Context) (*jira.User, error)
 	GetUsersFunc                      func(ctx context.Context, projectKey string) ([]jira.User, error)
@@ -193,10 +202,12 @@ type FakeClient struct {
 	GetBoardIssuesCalls                []GetBoardIssuesCall
 	GetChildrenCalls                   []GetChildrenCall
 	UpdateIssueCalls                   []UpdateIssueCall
+	AddIssueLinkCalls                  []AddIssueLinkCall
 	RemoveIssueParentCalls             []RemoveIssueParentCall
 	GetPrioritiesCalls                 []context.Context
 	CreateIssueCalls                   []CreateIssueCall
 	GetCreateMetaCalls                 []GetCreateMetaCall
+	GetTeamsCalls                      []context.Context
 	GetCommentsCalls                   []GetCommentsCall
 	GetMyselfCalls                     []context.Context
 	GetUsersCalls                      []GetUsersCall
@@ -338,6 +349,17 @@ func (f *FakeClient) UpdateIssue(ctx context.Context, key string, fields map[str
 	return f.UpdateIssueFunc(ctx, key, fields)
 }
 
+func (f *FakeClient) AddIssueLink(ctx context.Context, linkType, inwardKey, outwardKey string) error {
+	f.AddIssueLinkCalls = append(f.AddIssueLinkCalls, AddIssueLinkCall{
+		Ctx: ctx, LinkType: linkType, InwardKey: inwardKey, OutwardKey: outwardKey,
+	})
+	if f.AddIssueLinkFunc == nil {
+		f.fatal("AddIssueLink")
+		return nil
+	}
+	return f.AddIssueLinkFunc(ctx, linkType, inwardKey, outwardKey)
+}
+
 func (f *FakeClient) RemoveIssueParent(ctx context.Context, key string) error {
 	f.RemoveIssueParentCalls = append(f.RemoveIssueParentCalls, RemoveIssueParentCall{Ctx: ctx, Key: key})
 	if f.RemoveIssueParentFunc == nil {
@@ -372,6 +394,15 @@ func (f *FakeClient) GetCreateMeta(ctx context.Context, projectKey, issueTypeID 
 		return nil, nil
 	}
 	return f.GetCreateMetaFunc(ctx, projectKey, issueTypeID)
+}
+
+func (f *FakeClient) GetTeams(ctx context.Context) ([]jira.Team, error) {
+	f.GetTeamsCalls = append(f.GetTeamsCalls, ctx)
+	if f.GetTeamsFunc == nil {
+		f.fatal("GetTeams")
+		return nil, nil
+	}
+	return f.GetTeamsFunc(ctx)
 }
 
 func (f *FakeClient) GetComments(ctx context.Context, key string) ([]jira.Comment, error) {

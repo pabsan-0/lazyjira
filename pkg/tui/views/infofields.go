@@ -363,7 +363,7 @@ func renderFieldRows(fields []InfoField, issue *jira.Issue, th *theme.Theme, max
 
 func resolveCustomFieldType(configType string, raw any) InfoFieldType {
 	switch configType {
-	case "select":
+	case "select", "team":
 		return FieldSingleSelect
 	case "multiselect":
 		return FieldMultiSelect

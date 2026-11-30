@@ -440,7 +440,13 @@ func TestUpdate_RoutesCreateAndEditMessages(t *testing.T) {
 				fake.CreateIssueFunc = func(context.Context, map[string]any) (*jira.Issue, error) { return &jira.Issue{Key: testKey}, nil }
 			},
 			msg:     components.CreateFormSubmitMsg{Fields: map[string]any{"summary": testSummary}},
-			wantCmd: true,
+			wantCmd: false,
+			assert: func(t *testing.T, app *App) {
+				t.Helper()
+				if !app.inputModal.IsVisible() {
+					t.Error("expected create confirmation prompt")
+				}
+			},
 		},
 		{
 			name: "create form cancel resets context",

@@ -27,6 +27,29 @@ func TestCreateForm_NewCreateForm(t *testing.T) {
 	testkit.AssertEqual(t, "initially invisible", form.IsVisible(), false)
 }
 
+func TestCreateForm_SnapshotRestore(t *testing.T) {
+	t.Parallel()
+	form := NewCreateForm(nil)
+	form.ShowForm(makeTestFields(), "Story", "PROJ")
+	form.SetFieldValue(0, "Edited", "Edited")
+	form.SetFieldValue(2, map[string]string{"id": "1"}, "One")
+
+	snap := form.Snapshot()
+
+	form.ShowForm([]CreateFormField{
+		{FieldID: "project", Name: "Project", Type: CFFieldSingleSelect, DisplayValue: "DEMO"},
+		{FieldID: "issuetype", Name: "Issue type", Type: CFFieldSingleSelect, DisplayValue: "Bug"},
+		{FieldID: "summary", Name: "Summary", Type: CFFieldSingleText, Required: true},
+		{FieldID: testFieldID, Name: testFieldName, Type: CFFieldSingleSelect},
+	}, "Bug", "DEMO")
+	form.Restore(snap)
+
+	testkit.AssertEqual(t, "summary", form.allFields[2].DisplayValue, "Edited")
+	testkit.AssertEqual(t, "field", form.allFields[3].DisplayValue, "One")
+	testkit.AssertEqual(t, "project kept", form.allFields[0].DisplayValue, "DEMO")
+	testkit.AssertEqual(t, "type kept", form.allFields[1].DisplayValue, "Bug")
+}
+
 func TestCreateForm_ShowForm_MakesVisible(t *testing.T) {
 	t.Parallel()
 	form := NewCreateForm(nil)
@@ -579,6 +602,25 @@ func TestCreateForm_SubmitFormSucceeds(t *testing.T) {
 	}
 	if _, hasSummary := msg.Fields["summary"]; !hasSummary {
 		t.Error("expected summary field in submit fields")
+	}
+}
+
+func TestCreateForm_SubmitFormConvertsNumbers(t *testing.T) {
+	t.Parallel()
+	form := NewCreateForm(nil)
+	form.ShowForm([]CreateFormField{
+		{FieldID: "summary", Name: "Summary", Type: CFFieldSingleText, DisplayValue: "x", Value: "x"},
+		{FieldID: "customfield_1", Name: "Points", Type: CFFieldSingleText, Number: true, DisplayValue: "8", Value: "8"},
+	}, testIssueType, testProjectKey)
+
+	cmd, _ := form.submitForm()
+	msg, ok := cmd().(CreateFormSubmitMsg)
+	if !ok {
+		t.Fatalf("expected CreateFormSubmitMsg, got %T", cmd())
+	}
+	got, ok := msg.Fields["customfield_1"].(float64)
+	if !ok || got != 8 {
+		t.Errorf("number = %#v, want 8", msg.Fields["customfield_1"])
 	}
 }
 

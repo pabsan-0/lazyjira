@@ -2,9 +2,9 @@ package tui
 
 import (
 	"context"
-	"strings"
 	"testing"
 
+	"github.com/textfuel/lazyjira/v2/pkg/internal/testkit"
 	"github.com/textfuel/lazyjira/v2/pkg/jira"
 	"github.com/textfuel/lazyjira/v2/pkg/jira/jiratest"
 	"github.com/textfuel/lazyjira/v2/pkg/tui/components"
@@ -242,47 +242,33 @@ func TestStartCreateSubtask_FromSubTab(t *testing.T) {
 func TestHandleIssueTypesLoaded_SubtaskFilter(t *testing.T) {
 	t.Parallel()
 	app := focusApp(t)
-	app.modal.SetSize(120, 40)
-	app.createCtx = createCtx{intent: true, parentKey: testKey}
+	app.createCtx = createCtx{intent: true, parentKey: testKey, projectKey: testProject}
 
-	_, _ = app.handleIssueTypesLoaded(issueTypesLoadedMsg{issueTypes: []jira.IssueType{
+	_, cmd := app.handleIssueTypesLoaded(issueTypesLoadedMsg{issueTypes: []jira.IssueType{
 		{ID: "1", Name: "Story"},
 		{ID: "2", Name: "Sub-task", Subtask: true},
 	}})
 
-	view := app.modal.View()
-	if !strings.Contains(view, "Sub-task") {
-		t.Errorf("subtask type should be offered, view:\n%s", view)
+	if cmd == nil {
+		t.Fatal("expected create metadata fetch")
 	}
-	if strings.Contains(view, "Story") {
-		t.Errorf("standard type should be filtered out, view:\n%s", view)
-	}
-	if !strings.Contains(view, "Select subtask type") {
-		t.Errorf("title should mark subtask selection, view:\n%s", view)
-	}
+	testkit.AssertEqual(t, "subtask type", app.createCtx.issueTypeID, "2")
 }
 
 func TestHandleIssueTypesLoaded_NonSubtaskFilter(t *testing.T) {
 	t.Parallel()
 	app := focusApp(t)
-	app.modal.SetSize(120, 40)
-	app.createCtx = createCtx{intent: true}
+	app.createCtx = createCtx{intent: true, projectKey: testProject}
 
-	_, _ = app.handleIssueTypesLoaded(issueTypesLoadedMsg{issueTypes: []jira.IssueType{
+	_, cmd := app.handleIssueTypesLoaded(issueTypesLoadedMsg{issueTypes: []jira.IssueType{
 		{ID: "1", Name: "Story"},
 		{ID: "2", Name: "Sub-task", Subtask: true},
 	}})
 
-	view := app.modal.View()
-	if !strings.Contains(view, "Story") {
-		t.Errorf("standard type should be offered, view:\n%s", view)
+	if cmd == nil {
+		t.Fatal("expected create metadata fetch")
 	}
-	if strings.Contains(view, "Sub-task") {
-		t.Errorf("subtask type should be filtered out without a parent, view:\n%s", view)
-	}
-	if !strings.Contains(view, "Select issue type") {
-		t.Errorf("title should mark plain issue selection, view:\n%s", view)
-	}
+	testkit.AssertEqual(t, "standard type", app.createCtx.issueTypeID, "1")
 }
 
 func TestHandleCreateFormSubmit_InjectsParent(t *testing.T) {
@@ -296,6 +282,7 @@ func TestHandleCreateFormSubmit_InjectsParent(t *testing.T) {
 
 	fields := map[string]any{"summary": "hi"}
 	_, _ = app.handleCreateFormSubmit(components.CreateFormSubmitMsg{Fields: fields})
+	_, _ = app.handleInputConfirmed(components.InputConfirmedMsg{Text: "create"})
 
 	parent, ok := fields["parent"].(map[string]string)
 	if !ok || parent["key"] != testKey {

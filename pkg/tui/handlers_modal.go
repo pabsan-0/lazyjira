@@ -140,6 +140,16 @@ func (a *App) handleDiffCancelled() (tea.Model, tea.Cmd) {
 
 // handleInputConfirmed processes text input results (summary, field, branch).
 func (a *App) handleInputConfirmed(msg components.InputConfirmedMsg) (tea.Model, tea.Cmd) {
+	if a.pendingCreateFields != nil {
+		if strings.TrimSpace(msg.Text) != "create" {
+			a.statusPanel.SetError(`Type "create" exactly to confirm`)
+			a.inputModal.Show("Type create to confirm", "")
+			return a, nil
+		}
+		fields := a.pendingCreateFields
+		a.pendingCreateFields = nil
+		return a, a.submitCreateFields(fields)
+	}
 	ctx := a.editContext
 	a.editContext = editCtx{}
 	switch ctx.kind { //nolint:exhaustive
@@ -179,6 +189,11 @@ func (a *App) handleInputConfirmed(msg components.InputConfirmedMsg) (tea.Model,
 
 // handleInputCancelled clears edit context
 func (a *App) handleInputCancelled() (tea.Model, tea.Cmd) {
+	if a.pendingCreateFields != nil {
+		a.pendingCreateFields = nil
+		a.createForm.Resume()
+		return a, nil
+	}
 	if a.editContext.kind == editCreateField {
 		a.createForm.Resume()
 	}
@@ -235,6 +250,23 @@ func (a *App) handleCreateFormPicker(msg components.CreateFormPickerMsg) (tea.Mo
 
 	a.createForm.Pause()
 
+	switch field.FieldID {
+	case "project":
+		a.onSelect = func(item components.ModalItem) tea.Cmd {
+			return func() tea.Msg { return createProjectSelectedMsg{projectKey: item.ID} }
+		}
+		a.modal.Show("Select project", projectPicks(a.projectList.AllProjects(), a.createCtx.projectKey))
+		return a, nil
+	case "issuetype":
+		a.onSelect = func(item components.ModalItem) tea.Cmd {
+			return func() tea.Msg {
+				return components.CreateFormTypeSelectedMsg{TypeID: item.ID, TypeName: item.Label}
+			}
+		}
+		a.modal.Show("Select issue type", createTypeItems(a.createCtx.issueTypes, a.createCtx.parentKey != ""))
+		return a, nil
+	}
+
 	// for assignee/person fields, fetch users if no items provided
 	if field.Type == components.CFFieldPerson && len(msg.Items) == 0 {
 		a.onSelect = func(item components.ModalItem) tea.Cmd {
@@ -256,6 +288,22 @@ func (a *App) handleCreateFormPicker(msg components.CreateFormPickerMsg) (tea.Mo
 			return a.showCreateUserPicker(cached)
 		}
 		return a, fetchUsers(a.client, a.projectKey, createUsersSentinel)
+	}
+
+	if field.Type == components.CFFieldTeam {
+		a.onSelect = func(item components.ModalItem) tea.Cmd {
+			a.createForm.SetFieldValue(idx, item.ID, item.Label)
+			return nil
+		}
+		items := msg.Items
+		if len(items) == 0 {
+			items = teamItems(a.teams)
+		}
+		if len(items) == 0 {
+			return a.showTeamPicker("Select " + field.Name)
+		}
+		a.modal.Show("Select "+field.Name, items)
+		return a, nil
 	}
 
 	items := msg.Items
@@ -404,14 +452,26 @@ func (a *App) handleCreateFormUserChecklist(field *components.CreateFormField, i
 
 // handleCreateFormSubmit sends create issue request
 func (a *App) handleCreateFormSubmit(msg components.CreateFormSubmitMsg) (tea.Model, tea.Cmd) {
-	msg.Fields["project"] = map[string]string{"key": a.createCtx.projectKey}
-	msg.Fields["issuetype"] = map[string]string{"id": a.createCtx.issueTypeID}
+	a.pendingCreateFields = msg.Fields
+	a.createForm.Pause()
+	a.inputModal.Show(`Type "create" to confirm`, "")
+	return a, nil
+}
+
+// submitCreateFields sends the confirmed create form.
+func (a *App) submitCreateFields(fields map[string]any) tea.Cmd {
+	if raw, ok := fields[fldContainedIn]; ok {
+		a.createCtx.links = linksFromForm(raw, a.createCtx.links)
+		delete(fields, fldContainedIn)
+	}
+	fields["project"] = map[string]string{"key": a.createCtx.projectKey}
+	fields["issuetype"] = map[string]string{"id": a.createCtx.issueTypeID}
 	if a.createCtx.parentKey != "" {
-		msg.Fields["parent"] = map[string]string{"key": a.createCtx.parentKey}
+		fields["parent"] = map[string]string{"key": a.createCtx.parentKey}
 	}
 	a.createForm.SetLoading(true)
 	*a.logFlag = true
-	return a, createIssue(a.client, msg.Fields)
+	return createIssue(a.client, fields)
 }
 
 // handleExpandBlock shows expanded content in a read-only modal.

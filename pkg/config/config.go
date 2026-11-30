@@ -188,6 +188,7 @@ type JiraConfig struct {
 	Email      string    `yaml:"email"`
 	Token      string    `yaml:"-"`
 	ServerType string    `yaml:"serverType"`
+	OrgID      string    `yaml:"orgId"`
 	TLS        TLSConfig `yaml:"tls"`
 }
 
@@ -395,6 +396,9 @@ func Load() (*Config, error) {
 	}
 	if v := os.Getenv("JIRA_SERVER_TYPE"); v != "" {
 		cfg.Jira.ServerType = v
+	}
+	if v := os.Getenv("JIRA_ORG_ID"); v != "" {
+		cfg.Jira.OrgID = v
 	}
 	if v := os.Getenv("JIRA_TLS_CERT"); v != "" {
 		cfg.Jira.TLS.CertFile = v

@@ -44,9 +44,11 @@ const (
 	fldLabels      = "labels"
 	fldComponents  = "components"
 	fldAssignee    = "assignee"
+	fldReporter    = "reporter"
 	fldAccountID   = "accountId"
 	fldName        = "name"
 	fldDescription = "description"
+	fldContainedIn = "containedIn"
 )
 
 type editKind int
@@ -80,7 +82,14 @@ type createCtx struct {
 	issueTypeID   string
 	issueTypeName string
 	parentKey     string
-	duplicateFrom *jira.Issue
+	sourceIssue   *jira.Issue
+	issueTypes    []jira.IssueType
+	links         []pendingIssueLink
+}
+
+type pendingIssueLink struct {
+	linkType     string
+	containerKey string
 }
 
 type onSelectFunc func(components.ModalItem) tea.Cmd
@@ -160,8 +169,9 @@ type App struct {
 	editContext  editCtx
 
 	// pendingMention holds a write deferred until the user cache is loaded.
-	pendingMention *pendingMention
-	converter      ADFConverter
+	pendingMention      *pendingMention
+	pendingCreateFields map[string]any
+	converter           ADFConverter
 
 	onSelect    onSelectFunc
 	onChecklist onChecklistFunc
@@ -182,6 +192,9 @@ type App struct {
 	demoMode        bool
 	currentUser     *jira.User
 	usersCache      map[string][]jira.User
+	teams           []jira.Team
+	teamFetchFailed bool
+	pendingTeamPick string
 	issueCache      map[string]*jira.Issue
 	childrenCache   map[string][]jira.Issue
 	createMetaCache map[string][]jira.CreateMetaField
@@ -436,6 +449,9 @@ func (a *App) Init() tea.Cmd {
 	if cmd := a.fetchActiveTab(); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
+	if a.isCloud && a.hasTeamField() {
+		cmds = append(cmds, fetchTeams(a.client))
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -509,6 +525,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case usersLoadedMsg:
 		return a.handleUsersLoaded(msg)
+	case teamsLoadedMsg:
+		return a.handleTeamsLoaded(msg)
 	case mentionUsersLoadedMsg:
 		return a.handleMentionUsersLoaded(msg)
 	case labelsLoadedMsg:
@@ -519,6 +537,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handleIssueTypesLoaded(msg)
 	case customFieldOptionsMsg:
 		return a.handleCustomFieldOptions(msg)
+	case createProjectSelectedMsg:
+		return a.handleCreateProjectSelected(msg)
 	case createMetaLoadedMsg:
 		return a.handleCreateMetaLoaded(msg)
 	case issueCreatedMsg:
@@ -978,6 +998,13 @@ func (a *App) fetchCustomFieldOptionsForEdit(sel *jira.Issue, field *views.InfoF
 	}
 	multiline := a.fieldMultilineEnabled(field.FieldID)
 	cfgType := a.configuredFieldType(field.FieldID)
+	if cfgType == "team" {
+		a.onSelect = func(item components.ModalItem) tea.Cmd {
+			a.optimisticFieldUpdate(sel.Key, field.FieldID, map[string]any{"id": item.ID, "name": item.Label})
+			return updateIssueField(a.client, sel.Key, field.FieldID, item.ID)
+		}
+		return a.showTeamPicker("Select " + field.Name)
+	}
 	if cfgType == "text" || cfgType == "textarea" {
 		if multiline || cfgType == "textarea" {
 			a.editContext = editCtx{kind: editFieldText, issueKey: sel.Key, fieldID: field.FieldID}
