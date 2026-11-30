@@ -426,6 +426,18 @@ func (d *DemoClient) UpdateIssue(_ context.Context, issueKey string, fields map[
 	return nil
 }
 
+func (d *DemoClient) AddIssueLink(_ context.Context, linkType, inwardKey, outwardKey string) error {
+	d.logRequest("POST", "/issueLink")
+	if _, ok := d.issueIndex[inwardKey]; !ok {
+		return fmt.Errorf("issue %s not found", inwardKey)
+	}
+	if _, ok := d.issueIndex[outwardKey]; !ok {
+		return fmt.Errorf("issue %s not found", outwardKey)
+	}
+	_ = linkType
+	return nil
+}
+
 func (d *DemoClient) RemoveIssueParent(_ context.Context, issueKey string) error {
 	d.logRequest("PUT", "/issue/"+issueKey)
 	iss, ok := d.issueIndex[issueKey]
@@ -549,6 +561,14 @@ func (d *DemoClient) GetCreateMeta(_ context.Context, _, _ string) ([]CreateMeta
 		{FieldID: "components", Name: "Components", Required: false, Schema: CreateMetaSchema{Type: "array", System: "components"}},
 	}, nil
 }
+func (d *DemoClient) GetTeams(_ context.Context) ([]Team, error) {
+	d.logRequest("GET", "/public/teams")
+	return []Team{
+		{ID: "team-platform", Name: "Platform"},
+		{ID: "team-design", Name: "Design"},
+	}, nil
+}
+
 func (d *DemoClient) GetMyself(_ context.Context) (*User, error) {
 	d.logRequest("GET", "/myself")
 	return &User{AccountID: "u0", DisplayName: "Demo User", Email: "demo@lazyjira.dev", Active: true}, nil

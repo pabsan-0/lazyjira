@@ -27,10 +27,12 @@ type ClientInterface interface {
 	GetBoardIssues(ctx context.Context, boardID int, jql string) ([]Issue, error)
 	GetChildren(ctx context.Context, parentKey string) ([]Issue, error)
 	UpdateIssue(ctx context.Context, issueKey string, fields map[string]any) error
+	AddIssueLink(ctx context.Context, linkType, inwardKey, outwardKey string) error
 	RemoveIssueParent(ctx context.Context, issueKey string) error
 	GetPriorities(ctx context.Context) ([]Priority, error)
 	CreateIssue(ctx context.Context, fields map[string]any) (*Issue, error)
 	GetCreateMeta(ctx context.Context, projectKey, issueTypeID string) ([]CreateMetaField, error)
+	GetTeams(ctx context.Context) ([]Team, error)
 	GetComments(ctx context.Context, issueKey string) ([]Comment, error)
 	GetMyself(ctx context.Context) (*User, error)
 	GetUsers(ctx context.Context, projectKey string) ([]User, error)
@@ -63,6 +65,7 @@ type Client struct {
 	authHeader     string
 	httpClient     *http.Client
 	isCloud        bool
+	orgID          string
 	dryRun         bool
 	logger         io.Writer
 	onRequest      func(RequestLog)
@@ -87,6 +90,7 @@ type ClientOpts struct {
 	Email      string
 	Token      string
 	IsCloud    bool
+	OrgID      string
 	HTTPClient *http.Client
 }
 
@@ -158,6 +162,7 @@ func NewClientWithOpts(opts ClientOpts) *Client {
 		authHeader: authHeader,
 		httpClient: httpClient,
 		isCloud:    opts.IsCloud,
+		orgID:      opts.OrgID,
 	}
 }
 
@@ -515,6 +520,20 @@ func (c *Client) UpdateIssue(ctx context.Context, issueKey string, fields map[st
 	return nil
 }
 
+// AddIssueLink creates a directional issue link, with inwardKey as the inward
+// issue and outwardKey as the outward issue.
+func (c *Client) AddIssueLink(ctx context.Context, linkType, inwardKey, outwardKey string) error {
+	body := map[string]any{
+		"type":         map[string]string{"name": linkType},
+		"inwardIssue":  map[string]string{"key": inwardKey},
+		"outwardIssue": map[string]string{"key": outwardKey},
+	}
+	if err := c.do(ctx, http.MethodPost, "/issueLink", body, nil); err != nil {
+		return fmt.Errorf("link %s to %s: %w", inwardKey, outwardKey, err)
+	}
+	return nil
+}
+
 // RemoveIssueParent clears the parent link of an issue.
 //
 // Cloud uses the v3 fields.parent = null shape; DC/Server uses the v2
@@ -675,6 +694,83 @@ func (c *Client) getCreateMetaServer(ctx context.Context, projectKey, issueTypeI
 		fields = append(fields, cf)
 	}
 	return fields, nil
+}
+
+// GetTeams lists the Atlassian Teams available to the organization. Teams are
+// a Cloud-only concept: Server/DC returns an error so callers can fall back to
+// manual field input.
+func (c *Client) GetTeams(ctx context.Context) ([]Team, error) {
+	if !c.isCloud {
+		return nil, fmt.Errorf("teams are only available on Jira Cloud")
+	}
+
+	cloudID, orgID, err := c.teamsContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	const maxPages = 20
+	var teams []Team
+	cursor := ""
+	for range maxPages {
+		path := "/gateway/api/public/teams/v1/org/" + url.PathEscape(orgID) +
+			"/teams?size=50&siteId=" + url.QueryEscape(cloudID)
+		if cursor != "" {
+			path += "&cursor=" + url.QueryEscape(cursor)
+		}
+		var page struct {
+			Cursor   string `json:"cursor"`
+			Entities []Team `json:"entities"`
+		}
+		if err := c.doWithBase(ctx, c.hostURL, http.MethodGet, path, nil, &page); err != nil {
+			return nil, fmt.Errorf("get teams: %w", err)
+		}
+		teams = append(teams, page.Entities...)
+		if page.Cursor == "" || len(page.Entities) == 0 {
+			break
+		}
+		cursor = page.Cursor
+	}
+	return teams, nil
+}
+
+// teamsContext resolves the site cloud ID and organization ID needed by the
+// Teams public API. Configured org IDs still need the cloud ID as siteId.
+func (c *Client) teamsContext(ctx context.Context) (cloudID, orgID string, err error) {
+	var info struct {
+		CloudID string `json:"cloudId"`
+	}
+	if err := c.doWithBase(ctx, c.hostURL, http.MethodGet, "/_edge/tenant_info", nil, &info); err != nil {
+		return "", "", fmt.Errorf("discover cloud id: %w", err)
+	}
+	if info.CloudID == "" {
+		return "", "", fmt.Errorf("discover org id: empty cloud id")
+	}
+
+	orgID = c.orgID
+	if orgID != "" {
+		return info.CloudID, orgID, nil
+	}
+
+	query := `query($cloudId: ID!) { tenantContexts(cloudIds: [$cloudId]) { orgId } }`
+	var resp struct {
+		Data struct {
+			TenantContexts []struct {
+				OrgID string `json:"orgId"`
+			} `json:"tenantContexts"`
+		} `json:"data"`
+	}
+	body := map[string]any{
+		"query":     query,
+		"variables": map[string]string{"cloudId": info.CloudID},
+	}
+	if err := c.doWithBase(ctx, c.hostURL, http.MethodPost, "/gateway/api/graphql", body, &resp); err != nil {
+		return "", "", fmt.Errorf("discover org id: %w", err)
+	}
+	if len(resp.Data.TenantContexts) == 0 || resp.Data.TenantContexts[0].OrgID == "" {
+		return "", "", fmt.Errorf("discover org id: no organization found")
+	}
+	return info.CloudID, resp.Data.TenantContexts[0].OrgID, nil
 }
 
 func (c *Client) GetComments(ctx context.Context, issueKey string) ([]Comment, error) {
@@ -877,6 +973,7 @@ type issueFieldsResponse struct {
 	Subtasks    []issueResponse            `json:"subtasks"`
 	IssueLinks  []issueLinkResponse        `json:"issuelinks"`
 	RawExtra    map[string]json.RawMessage `json:"-"`
+	AllFields   map[string]json.RawMessage `json:"-"`
 }
 
 func (f *issueFieldsResponse) UnmarshalJSON(data []byte) error {
@@ -891,6 +988,7 @@ func (f *issueFieldsResponse) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &allFields); err != nil {
 		return err
 	}
+	f.AllFields = allFields
 	f.RawExtra = make(map[string]json.RawMessage)
 	for k, v := range allFields {
 		if strings.HasPrefix(k, "customfield_") {
@@ -965,12 +1063,18 @@ func (r *issueResponse) toIssue() Issue {
 		issue.IssueLinks[i] = link.toIssueLink()
 	}
 
-	if len(r.Fields.RawExtra) > 0 {
-		issue.CustomFields = make(map[string]any)
-		for k, raw := range r.Fields.RawExtra {
+	if len(r.Fields.AllFields) > 0 {
+		issue.RawFields = make(map[string]any, len(r.Fields.AllFields))
+		for k, raw := range r.Fields.AllFields {
 			var val any
 			if err := json.Unmarshal(raw, &val); err == nil && val != nil {
-				issue.CustomFields[k] = val
+				issue.RawFields[k] = val
+				if strings.HasPrefix(k, "customfield_") {
+					if issue.CustomFields == nil {
+						issue.CustomFields = make(map[string]any)
+					}
+					issue.CustomFields[k] = val
+				}
 			}
 		}
 	}

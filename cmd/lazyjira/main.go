@@ -165,6 +165,7 @@ func makeClient(cfg *config.Config, host, email, token, serverType string) (*jir
 		Email:      email,
 		Token:      token,
 		IsCloud:    isCloudType(serverType),
+		OrgID:      cfg.Jira.OrgID,
 		HTTPClient: httpClient,
 	}), nil
 }
