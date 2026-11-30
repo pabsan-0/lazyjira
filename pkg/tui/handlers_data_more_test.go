@@ -217,7 +217,7 @@ func TestBuildCreateFields(t *testing.T) {
 	t.Run("shows inherited container row", func(t *testing.T) {
 		t.Parallel()
 		app := newAppWithFake(t, &jiratest.FakeClient{T: t})
-		app.createCtx.links = []pendingIssueLink{{linkType: "Container", outwardKey: "PARENT-1"}}
+		app.createCtx.links = []pendingIssueLink{{linkType: "Container", containerKey: "PARENT-1"}}
 
 		fields := app.buildCreateFields(nil)
 
@@ -496,7 +496,7 @@ func TestContainedInLinks(t *testing.T) {
 		t.Fatalf("len(links) = %d, want 1", len(links))
 	}
 	testkit.AssertEqual(t, "type", links[0].linkType, "Container")
-	testkit.AssertEqual(t, "container", links[0].outwardKey, "PARENT-1")
+	testkit.AssertEqual(t, "container", links[0].containerKey, "PARENT-1")
 }
 
 func TestHandleIssueCreated_CopiesContainedInLinks(t *testing.T) {
@@ -509,7 +509,7 @@ func TestHandleIssueCreated_CopiesContainedInLinks(t *testing.T) {
 	fake.GetChangelogFunc = func(context.Context, string) ([]jira.ChangelogEntry, error) { return nil, nil }
 	fake.AddIssueLinkFunc = func(context.Context, string, string, string) error { return nil }
 	app := newAppWithFake(t, fake)
-	app.createCtx = createCtx{links: []pendingIssueLink{{linkType: "Container", outwardKey: "PARENT-1"}}}
+	app.createCtx = createCtx{links: []pendingIssueLink{{linkType: "Container", containerKey: "PARENT-1"}}}
 
 	_, cmd := app.handleIssueCreated(issueCreatedMsg{issue: &jira.Issue{Key: "PROJ-1"}})
 	runAll(cmd)
@@ -519,8 +519,8 @@ func TestHandleIssueCreated_CopiesContainedInLinks(t *testing.T) {
 	}
 	call := fake.AddIssueLinkCalls[0]
 	testkit.AssertEqual(t, "type", call.LinkType, "Container")
-	testkit.AssertEqual(t, "inward", call.InwardKey, "PROJ-1")
-	testkit.AssertEqual(t, "outward", call.OutwardKey, "PARENT-1")
+	testkit.AssertEqual(t, "inward", call.InwardKey, "PARENT-1")
+	testkit.AssertEqual(t, "outward", call.OutwardKey, "PROJ-1")
 }
 
 func TestHandleIssueTypesLoaded(t *testing.T) {

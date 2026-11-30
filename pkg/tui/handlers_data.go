@@ -598,7 +598,7 @@ func containedInLinks(issue *jira.Issue) []pendingIssueLink {
 			continue
 		}
 		seen[key] = true
-		links = append(links, pendingIssueLink{linkType: link.Type.Name, outwardKey: link.InwardIssue.Key})
+		links = append(links, pendingIssueLink{linkType: link.Type.Name, containerKey: link.InwardIssue.Key})
 	}
 	return links
 }
@@ -606,8 +606,8 @@ func containedInLinks(issue *jira.Issue) []pendingIssueLink {
 func containedInKeys(links []pendingIssueLink) string {
 	keys := make([]string, 0, len(links))
 	for _, link := range links {
-		if link.outwardKey != "" {
-			keys = append(keys, link.outwardKey)
+		if link.containerKey != "" {
+			keys = append(keys, link.containerKey)
 		}
 	}
 	return strings.Join(keys, ", ")
@@ -626,7 +626,7 @@ func linksFromForm(raw any, existing []pendingIssueLink) []pendingIssueLink {
 	linkType := existing[0].linkType
 	var links []pendingIssueLink
 	for _, key := range strings.Fields(strings.ReplaceAll(text, ",", " ")) {
-		links = append(links, pendingIssueLink{linkType: linkType, outwardKey: key})
+		links = append(links, pendingIssueLink{linkType: linkType, containerKey: key})
 	}
 	return links
 }
@@ -1234,7 +1234,7 @@ func (a *App) handleIssueCreated(msg issueCreatedMsg) (tea.Model, tea.Cmd) {
 		}
 		cmds := []tea.Cmd{a.fetchActiveTab(), fetchIssueDetail(a.client, msg.issue.Key)}
 		for _, link := range pending {
-			cmds = append(cmds, addIssueLink(a.client, link.linkType, msg.issue.Key, link.outwardKey))
+			cmds = append(cmds, addIssueLink(a.client, link.linkType, link.containerKey, msg.issue.Key))
 		}
 		return a, tea.Batch(cmds...)
 	}

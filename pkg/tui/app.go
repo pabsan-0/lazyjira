@@ -88,8 +88,8 @@ type createCtx struct {
 }
 
 type pendingIssueLink struct {
-	linkType   string
-	outwardKey string
+	linkType     string
+	containerKey string
 }
 
 type onSelectFunc func(components.ModalItem) tea.Cmd

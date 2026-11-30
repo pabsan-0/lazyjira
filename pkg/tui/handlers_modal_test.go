@@ -535,7 +535,7 @@ func TestHandleCreateFormSubmit(t *testing.T) {
 	app.createCtx = createCtx{
 		projectKey:  testProject,
 		issueTypeID: "10001",
-		links:       []pendingIssueLink{{linkType: "Container", outwardKey: "PARENT-1"}},
+		links:       []pendingIssueLink{{linkType: "Container", containerKey: "PARENT-1"}},
 	}
 
 	fields := map[string]any{"summary": "hi", fldContainedIn: "PARENT-9"}
@@ -565,7 +565,7 @@ func TestHandleCreateFormSubmit(t *testing.T) {
 	if _, ok := fields[fldContainedIn]; ok {
 		t.Error("containedIn must not be sent as a Jira field")
 	}
-	if len(app.createCtx.links) != 1 || app.createCtx.links[0].outwardKey != "PARENT-9" {
+	if len(app.createCtx.links) != 1 || app.createCtx.links[0].containerKey != "PARENT-9" {
 		t.Errorf("links = %#v, want PARENT-9", app.createCtx.links)
 	}
 }
