@@ -96,8 +96,9 @@ type onSelectFunc func(components.ModalItem) tea.Cmd
 type onChecklistFunc func([]components.ModalItem) tea.Cmd
 
 type issuesLoadedMsg struct {
-	issues []jira.Issue
-	tab    int
+	issues     []jira.Issue
+	tab        int
+	projectKey string
 }
 type issueDetailLoadedMsg struct{ issue *jira.Issue }
 
@@ -112,6 +113,13 @@ type previewDetailLoadedMsg struct {
 // expires. See App.previewEpoch.
 type previewDebounceMsg struct {
 	key   string
+	epoch int
+}
+
+// tabFetchDebounceMsg is delivered when a tab-switch debounce tick expires.
+// See App.tabEpoch.
+type tabFetchDebounceMsg struct {
+	tab   int
 	epoch int
 }
 
@@ -142,9 +150,10 @@ type transitionsLoadedMsg struct {
 }
 
 type App struct {
-	cfg        *config.Config
-	client     jira.ClientInterface
-	splashInfo views.SplashInfo
+	cfg          *config.Config
+	client       jira.ClientInterface
+	splashInfo   views.SplashInfo
+	cacheStartup bool
 
 	statusPanel *views.StatusPanel
 	issuesList  *views.IssuesList
@@ -207,6 +216,13 @@ type App struct {
 	// is how we simulate "cancel the previous intent", which bubbletea
 	// does not provide natively for tea.Cmd.
 	previewEpoch int
+	// tabEpoch debounces the fetch triggered by switching issue tabs, so
+	// holding the tab key does not fire a query per repeat. See
+	// tabFetchDebounceMsg.
+	tabEpoch int
+	// tabsFetched records configured tabs that answered at least once this
+	// session; later switches reuse their in-memory list.
+	tabsFetched map[int]bool
 	// parentEpoch is bumped on every showParent invocation. fetchParent
 	// responses carry the epoch of the intent that spawned them; the
 	// parentLoadedMsg handler drops anything whose epoch no longer
@@ -375,6 +391,7 @@ func NewAppWithAuth(cfg *config.Config, client jira.ClientInterface, authMethod 
 		issueCache:      make(map[string]*jira.Issue),
 		childrenCache:   make(map[string][]jira.Issue),
 		createMetaCache: make(map[string][]jira.CreateMetaField),
+		tabsFetched:     make(map[int]bool),
 		converter:       BuiltinConverter{},
 	}
 	// cfg.Converter is validated at config-load time; "" and "builtin"
@@ -423,6 +440,8 @@ func NewAppWithAuth(cfg *config.Config, client jira.ClientInterface, authMethod 
 	}
 
 	app.helpBar.SetItems(app.helpBarItems())
+	app.cacheStartup = authMethod != AuthDemo && cfg.Cache.Enabled
+	app.restoreStartupCache()
 	return app
 }
 
@@ -676,6 +695,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		return a, fetchPreviewDetail(a.client, msg.key, a.previewEpoch)
+
+	case tabFetchDebounceMsg:
+		if msg.epoch != a.tabEpoch || msg.tab != a.issuesList.GetTabIndex() || a.tabsFetched[msg.tab] {
+			return a, nil
+		}
+		return a, a.fetchActiveTab()
 
 	case views.ChildrenRequestMsg:
 		if !a.isCloud || msg.Key == "" {
@@ -1193,7 +1218,7 @@ func (a *App) fetchActiveTab() tea.Cmd {
 		}
 		tabIdx := a.issuesList.GetTabIndex()
 		*a.logFlag = true
-		return fetchIssuesByJQL(a.client, jql, tabIdx, a.cfg.ResolveGlobalMaxResults())
+		return fetchIssuesByJQL(a.client, jql, tabIdx, a.cfg.ResolveGlobalMaxResults(), a.projectKey)
 	}
 	if a.projectKey == "" {
 		return nil
@@ -1205,7 +1230,23 @@ func (a *App) fetchActiveTab() tea.Cmd {
 	tabIdx := a.issuesList.GetTabIndex()
 	jql := resolveTabJQL(tab, a.projectKey, a.cfg.Jira.Email)
 	*a.logFlag = true
-	return fetchIssuesByJQL(a.client, jql, tabIdx, a.cfg.ResolveMaxResults(tab))
+	return fetchIssuesByJQL(a.client, jql, tabIdx, a.cfg.ResolveMaxResults(tab), a.projectKey)
+}
+
+// scheduleTabFetch refreshes the tab the user just switched to, debounced so
+// holding the switch key does not fire a query per repeat. Tabs that already
+// answered this session are left alone.
+func (a *App) scheduleTabFetch() tea.Cmd {
+	a.persistStartupCache() // remember the last-visited tab
+	tab := a.issuesList.GetTabIndex()
+	if tab < 0 || tab >= len(a.cfg.IssueTabs) || a.tabsFetched[tab] {
+		return nil
+	}
+	a.tabEpoch++
+	epoch := a.tabEpoch
+	return tea.Tick(150*time.Millisecond, func(_ time.Time) tea.Msg {
+		return tabFetchDebounceMsg{tab: tab, epoch: epoch}
+	})
 }
 
 func (a *App) updateFocusState() {

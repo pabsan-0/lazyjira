@@ -365,6 +365,9 @@ func (m *IssuesList) SetIssuesForTab(tab int, issues []jira.Issue) {
 	m.tabCache[tab] = issues
 }
 
+// CachedTabs exposes the per-tab issue cache for persistence.
+func (m *IssuesList) CachedTabs() map[int][]jira.Issue { return m.tabCache }
+
 // InvalidateTabCache clears all cached tab data and removes transient tabs (JQL and Hierarchy).
 func (m *IssuesList) InvalidateTabCache() {
 	m.tabCache = nil
@@ -598,7 +601,7 @@ func (m *IssuesList) buildTitle(maxTitleW int) string {
 	const prefix = "[2] "
 	prefixW := lipgloss.Width(prefix)
 
-	fullTitle := prefix + strings.Join(labels, sep)
+	fullTitle := prefix + ansi.ResetStyle + strings.Join(labels, sep)
 	if maxTitleW <= 0 || lipgloss.Width(fullTitle) <= maxTitleW {
 		return fullTitle
 	}
@@ -640,7 +643,7 @@ func (m *IssuesList) buildTitle(maxTitleW int) string {
 	for i := start; i <= end; i++ {
 		parts = append(parts, labels[i])
 	}
-	return prefix + strings.Join(parts, sep)
+	return prefix + ansi.ResetStyle + strings.Join(parts, sep)
 }
 
 func (m *IssuesList) renderIssueRow(issue jira.Issue, width int, selected bool) string {

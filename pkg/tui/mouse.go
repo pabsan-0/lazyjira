@@ -154,8 +154,8 @@ func (a *App) mouseClick(panel panelID, relY int, x int) (tea.Model, tea.Cmd) {
 		a.updateFocusState()
 		if relY == 0 {
 			// Title bar — tab click.
-			if a.issuesList.ClickTabAt(x) && !a.issuesList.HasCachedTab() {
-				return a, a.fetchActiveTab()
+			if a.issuesList.ClickTabAt(x) {
+				return a, tea.Batch(a.scheduleTabFetch(), a.previewSelectedIssue())
 			}
 		} else if dbl := a.issuesList.ClickAt(relY); dbl {
 			return a.openIssueDetail()

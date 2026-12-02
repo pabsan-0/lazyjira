@@ -396,25 +396,30 @@ func TestHandleTabAction_MoreBranches(t *testing.T) {
 		}
 	})
 
-	t.Run("next tab with cached issues previews instead of fetching", func(t *testing.T) {
+	t.Run("next tab with cached issues shows them and still fetches", func(t *testing.T) {
 		t.Parallel()
 		app := focusApp(t)
 		app.projectKey = testProject
-		app.issuesList.SetTabs([]config.IssueTabConfig{
+		tabs := []config.IssueTabConfig{
 			{Name: "All", JQL: "project = X"},
 			{Name: "Mine", JQL: "assignee = currentUser()"},
-		})
+		}
+		app.cfg.IssueTabs = tabs
+		app.issuesList.SetTabs(tabs)
 		app.issuesList.SetIssuesForTab(1, []jira.Issue{{Key: testKey}})
 		app.side = sideLeft
 		app.leftFocus = focusIssues
 
-		_, _, handled := app.handleTabAction(ActNextTab)
+		_, cmd, handled := app.handleTabAction(ActNextTab)
 
 		if !handled {
 			t.Fatal("ActNextTab should be handled")
 		}
+		if cmd == nil {
+			t.Error("expected a refresh command on tab switch")
+		}
 		if len(app.issuesList.CurrentIssues()) != 1 {
-			t.Error("cached tab content should be restored without a fetch")
+			t.Error("cached tab content should be shown while the refresh runs")
 		}
 	})
 
@@ -1040,4 +1045,59 @@ func TestHandleActionCreateBranch_NoIssueIsNoop(t *testing.T) {
 	if cmd != nil || app.inputModal.IsVisible() {
 		t.Error("expected noop without an issue")
 	}
+}
+
+func TestTabFetchDebounce(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T) *App {
+		t.Helper()
+		app := focusApp(t)
+		app.projectKey = testProject
+		tabs := []config.IssueTabConfig{
+			{Name: "All", JQL: "project = X"},
+			{Name: "Mine", JQL: "assignee = currentUser()"},
+		}
+		app.cfg.IssueTabs = tabs
+		app.issuesList.SetTabs(tabs)
+		app.issuesList.SetTabIndex(1)
+		return app
+	}
+
+	t.Run("stale tick is dropped", func(t *testing.T) {
+		t.Parallel()
+		app := setup(t)
+		app.tabEpoch = 2
+
+		_, cmd := app.Update(tabFetchDebounceMsg{tab: 1, epoch: 1})
+
+		if cmd != nil {
+			t.Error("expected stale debounce to be ignored")
+		}
+	})
+
+	t.Run("tab already fetched this session is not refetched", func(t *testing.T) {
+		t.Parallel()
+		app := setup(t)
+		app.tabEpoch = 2
+		app.tabsFetched = map[int]bool{1: true}
+
+		_, cmd := app.Update(tabFetchDebounceMsg{tab: 1, epoch: 2})
+
+		if cmd != nil {
+			t.Error("expected no fetch for an already fetched tab")
+		}
+	})
+
+	t.Run("fresh tab fetches", func(t *testing.T) {
+		t.Parallel()
+		app := setup(t)
+		app.tabEpoch = 2
+
+		_, cmd := app.Update(tabFetchDebounceMsg{tab: 1, epoch: 2})
+
+		if cmd == nil {
+			t.Error("expected a fetch for an unfetched tab")
+		}
+	})
 }

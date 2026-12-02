@@ -76,10 +76,12 @@ func TestHandleTabAction(t *testing.T) {
 
 	twoTabs := func(app *App) {
 		app.projectKey = testProject
-		app.issuesList.SetTabs([]config.IssueTabConfig{
+		tabs := []config.IssueTabConfig{
 			{Name: "All", JQL: "project = {{.ProjectKey}}"},
 			{Name: "Mine", JQL: "assignee = currentUser()"},
-		})
+		}
+		app.cfg.IssueTabs = tabs
+		app.issuesList.SetTabs(tabs)
 	}
 
 	t.Run("next tab on issues advances", func(t *testing.T) {
