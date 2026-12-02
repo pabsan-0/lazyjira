@@ -218,6 +218,33 @@ func TestHandleInputConfirmed(t *testing.T) {
 		}
 	})
 
+	t.Run("estimate is sent as a Jira duration string", func(t *testing.T) {
+		t.Parallel()
+		fake := &jiratest.FakeClient{T: t}
+		fake.UpdateIssueFunc = func(context.Context, string, map[string]any) error { return nil }
+		app := newAppWithFake(t, fake)
+		app.issueCache[testKey] = &jira.Issue{Key: testKey, RawFields: map[string]any{
+			"timetracking": map[string]any{"originalEstimate": "1d", "remainingEstimate": "3h"},
+		}}
+		app.editContext = editCtx{kind: editField, issueKey: testKey, fieldID: views.FieldOriginalEstimate}
+
+		_, cmd := app.handleInputConfirmed(components.InputConfirmedMsg{Text: "2w"})
+		if cmd == nil {
+			t.Fatal("expected update command")
+		}
+		if _, ok := cmd().(issueUpdatedMsg); !ok {
+			t.Fatal("expected issueUpdatedMsg")
+		}
+
+		tt, ok := fake.UpdateIssueCalls[0].Fields["timetracking"].(map[string]any)
+		if !ok {
+			t.Fatalf("timetracking not sent: %v", fake.UpdateIssueCalls[0].Fields)
+		}
+		if tt["originalEstimate"] != "2w" || tt["remainingEstimate"] != "3h" {
+			t.Errorf("timetracking = %v, want original 2w and remaining 3h kept", tt)
+		}
+	})
+
 	t.Run("empty text is noop", func(t *testing.T) {
 		t.Parallel()
 		app := newAppWithFake(t, &jiratest.FakeClient{T: t})

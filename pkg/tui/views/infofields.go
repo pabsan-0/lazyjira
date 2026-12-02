@@ -199,6 +199,7 @@ func PatchIssueFields(target, source *jira.Issue) {
 	target.Components = source.Components
 	target.Updated = source.Updated
 	target.CustomFields = source.CustomFields
+	target.RawFields = source.RawFields
 }
 
 var builtinFieldMap = func() map[string]builtinFieldDef {
@@ -251,7 +252,20 @@ func buildInfoFields(issue *jira.Issue, cfgFields []config.FieldConfig) []InfoFi
 			fields = append(fields, InfoField{Name: name, FieldID: def.fieldID, Type: def.typ, Value: val})
 		} else {
 			raw := issue.CustomFields[cf.ID]
+			if raw == nil {
+				raw = issue.RawFields[cf.ID]
+			}
 			val := formatCustomFieldValue(raw)
+			if cf.ID == FieldOriginalEstimate {
+				val = FormatEstimate(raw)
+				// Jira formats the estimate with the site's workday config, so
+				// prefer its readable form over our h/m rendering.
+				if tt, ok := issue.RawFields["timetracking"].(map[string]any); ok {
+					if s, _ := tt["originalEstimate"].(string); s != "" {
+						val = s
+					}
+				}
+			}
 			ft := resolveCustomFieldType(cf.Type, raw)
 			name := cf.Name
 			if name == "" {

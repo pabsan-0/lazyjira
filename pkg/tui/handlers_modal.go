@@ -168,6 +168,25 @@ func (a *App) handleInputConfirmed(msg components.InputConfirmedMsg) (tea.Model,
 		if ctx.fieldID == "parent" {
 			return a, a.applyParentEdit(ctx.issueKey, strings.TrimSpace(msg.Text))
 		}
+		if ctx.fieldID == views.FieldOriginalEstimate {
+			text := strings.TrimSpace(msg.Text)
+			if text == "" {
+				return a, nil
+			}
+			// Jira parses durations ("1w 2d 3h", bare number in its default
+			// unit) using the site's workday config, so send the text as-is.
+			// Remaining estimate is sent back unchanged, otherwise a "set" of
+			// timetracking overwrites it with the original estimate.
+			tt := map[string]any{"originalEstimate": text}
+			if cached, ok := a.issueCache[ctx.issueKey]; ok {
+				if raw, ok := cached.RawFields["timetracking"].(map[string]any); ok {
+					if rem, _ := raw["remainingEstimate"].(string); rem != "" {
+						tt["remainingEstimate"] = rem
+					}
+				}
+			}
+			return a, updateIssueField(a.client, ctx.issueKey, "timetracking", tt)
+		}
 		if msg.Text != "" {
 			a.optimisticFieldUpdate(ctx.issueKey, ctx.fieldID, msg.Text)
 			return a, updateIssueField(a.client, ctx.issueKey, ctx.fieldID, msg.Text)

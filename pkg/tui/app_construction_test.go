@@ -41,7 +41,7 @@ func TestNewAppWithAuth_FullConfig(t *testing.T) {
 	if app.projectKey != testProject {
 		t.Errorf("projectKey = %q, want %s", app.projectKey, testProject)
 	}
-	if len(fake.SetCustomFieldsCalls) != 1 || !slices.Equal(fake.SetCustomFieldsCalls[0], []string{"customfield_10015"}) {
+	if len(fake.SetCustomFieldsCalls) != 1 || !slices.Equal(fake.SetCustomFieldsCalls[0], []string{"status", "customfield_10015"}) {
 		t.Errorf("SetCustomFields calls = %v", fake.SetCustomFieldsCalls)
 	}
 	if _, ok := app.converter.(AdfConvConverter); !ok {

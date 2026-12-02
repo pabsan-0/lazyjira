@@ -335,14 +335,14 @@ func NewAppWithAuth(cfg *config.Config, client jira.ClientInterface, authMethod 
 	}
 
 	if len(cfg.Fields) > 0 {
-		var customIDs []string
+		var fieldIDs []string
 		for _, f := range cfg.Fields {
-			if isCustomField(f.ID) {
-				customIDs = append(customIDs, f.ID)
+			if f.ID != "" {
+				fieldIDs = append(fieldIDs, f.ID)
 			}
 		}
-		if len(customIDs) > 0 {
-			client.SetCustomFields(customIDs)
+		if len(fieldIDs) > 0 {
+			client.SetCustomFields(fieldIDs)
 		}
 		infoPanel.SetFields(cfg.Fields)
 	}
@@ -894,6 +894,10 @@ func (a *App) optimisticFieldUpdate(issueKey, fieldID string, value any) {
 			}
 			cached.CustomFields[fieldID] = value
 		}
+		if cached.RawFields == nil {
+			cached.RawFields = make(map[string]any)
+		}
+		cached.RawFields[fieldID] = value
 	}
 	a.issueCache[issueKey] = cached
 	if sel := a.issuesList.SelectedIssue(); sel != nil && sel.Key == issueKey {

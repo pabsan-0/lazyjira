@@ -57,6 +57,24 @@ gui:
   highlightRows: "Critical|Blocked"
 ```
 
+## Info panel system fields
+
+`fields:` entries whose `id` is not a `customfield_*` are now fetched and shown too.
+
+Original Estimate is a system field (`timeoriginalestimate`, seconds). Add it like this:
+
+```yaml
+fields:
+  - id: "timeoriginalestimate"
+    name: "Original Estimate"
+    type: "text"
+```
+
+- Shown the way Jira formats it, e.g. `2h 30m` or `1d 2h`.
+- Press `e` on it and type any duration Jira accepts: `1w 2d 3h`, `2d`, `90m`, or a bare number in Jira's default unit.
+- The value is sent as text and Jira parses it with the site's workday config, so a day means whatever your Jira instance says it means.
+- Remaining estimate is sent back unchanged, so editing the original estimate does not overwrite it.
+
 ## Atlassian Team fields
 
 Set `type: team` on a custom field to use the Atlassian Teams picker.
