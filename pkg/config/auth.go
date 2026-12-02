@@ -20,6 +20,11 @@ func AuthPath() string {
 	return filepath.Join(ConfigDir(), "auth.json")
 }
 
+// CachePath returns the path to the startup cache written by the TUI.
+func CachePath() string {
+	return filepath.Join(ConfigDir(), "cache.json")
+}
+
 // LoadCredentials reads saved credentials. Returns nil if not found
 func LoadCredentials() (*Credentials, error) {
 	data, err := os.ReadFile(AuthPath())
@@ -53,11 +58,13 @@ func SaveCredentials(creds *Credentials) error {
 	return os.WriteFile(AuthPath(), data, 0o600)
 }
 
-// ClearCredentials removes auth.json
+// ClearCredentials removes auth.json and the startup cache.
 func ClearCredentials() error {
-	err := os.Remove(AuthPath())
-	if err != nil && os.IsNotExist(err) {
-		return nil
+	if err := os.Remove(AuthPath()); err != nil && !os.IsNotExist(err) {
+		return err
 	}
-	return err
+	if err := os.Remove(CachePath()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }

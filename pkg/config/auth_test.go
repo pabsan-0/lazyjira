@@ -118,3 +118,17 @@ func TestSaveCredentials_FailsWhenConfigDirIsFile(t *testing.T) {
 		t.Fatal("SaveCredentials() into a file path should error")
 	}
 }
+
+func TestClearCredentials_RemovesStartupCache(t *testing.T) {
+	t.Setenv("LAZYJIRA_CONFIG_DIR", t.TempDir())
+	if err := os.WriteFile(CachePath(), []byte("{}"), 0o600); err != nil {
+		t.Fatalf("write cache: %v", err)
+	}
+
+	if err := ClearCredentials(); err != nil {
+		t.Fatalf("ClearCredentials: %v", err)
+	}
+	if _, err := os.Stat(CachePath()); !os.IsNotExist(err) {
+		t.Errorf("cache still present after ClearCredentials, stat err = %v", err)
+	}
+}

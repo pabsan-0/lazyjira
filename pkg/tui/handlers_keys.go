@@ -322,10 +322,7 @@ func (a *App) handleTabAction(action Action) (tea.Model, tea.Cmd, bool) {
 			a.detailView.PrevTab()
 		case a.side == sideLeft && a.leftFocus == focusIssues:
 			a.issuesList.PrevTab()
-			if !a.issuesList.HasCachedTab() {
-				return a, a.fetchActiveTab(), true
-			}
-			return a, a.previewSelectedIssue(), true
+			return a, tea.Batch(a.scheduleTabFetch(), a.previewSelectedIssue()), true
 		case a.side == sideLeft && a.leftFocus == focusInfo:
 			a.infoPanel.PrevTab()
 			return a, tea.Batch(a.previewForInfoTab(), a.infoPanel.MaybeChildrenRequest()), true
@@ -338,10 +335,7 @@ func (a *App) handleTabAction(action Action) (tea.Model, tea.Cmd, bool) {
 			a.detailView.NextTab()
 		case a.side == sideLeft && a.leftFocus == focusIssues:
 			a.issuesList.NextTab()
-			if !a.issuesList.HasCachedTab() {
-				return a, a.fetchActiveTab(), true
-			}
-			return a, a.previewSelectedIssue(), true
+			return a, tea.Batch(a.scheduleTabFetch(), a.previewSelectedIssue()), true
 		case a.side == sideLeft && a.leftFocus == focusInfo:
 			a.infoPanel.NextTab()
 			return a, tea.Batch(a.previewForInfoTab(), a.infoPanel.MaybeChildrenRequest()), true

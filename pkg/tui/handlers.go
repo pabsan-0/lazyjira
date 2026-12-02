@@ -89,9 +89,11 @@ func (a *App) selectProject(p *jira.Project) tea.Cmd {
 	a.issueCache = make(map[string]*jira.Issue)
 	a.childrenCache = make(map[string][]jira.Issue)
 	a.createMetaCache = make(map[string][]jira.CreateMetaField)
+	a.tabsFetched = make(map[int]bool)
 	a.invalidateInFlight()
 	a.infoPanel.SetIssue(nil)
 	a.resolveBoardID()
+	a.persistStartupCache()
 	if !a.demoMode {
 		go saveLastProject(p.Key)
 	}

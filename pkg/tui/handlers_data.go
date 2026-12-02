@@ -16,6 +16,11 @@ import (
 
 // handleIssuesLoaded processes newly fetched issues
 func (a *App) handleIssuesLoaded(msg issuesLoadedMsg) (tea.Model, tea.Cmd) {
+	// A response for a project the user already switched away from must not
+	// be shown or persisted under the current project.
+	if msg.projectKey != "" && !strings.EqualFold(msg.projectKey, a.projectKey) {
+		return a, nil
+	}
 	a.statusPanel.SetError("")
 	*a.logFlag = false
 	a.statusPanel.SetOnline(true)
@@ -28,6 +33,11 @@ func (a *App) handleIssuesLoaded(msg issuesLoadedMsg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, prefetchIssue(a.client, issue.Key))
 		}
 	}
+	if a.tabsFetched == nil {
+		a.tabsFetched = make(map[int]bool)
+	}
+	a.tabsFetched[msg.tab] = true
+	a.persistStartupCache()
 	if msg.tab == a.issuesList.GetTabIndex() && a.side == sideLeft && a.leftFocus == focusIssues {
 		if cmd := a.previewSelectedIssue(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -399,8 +409,10 @@ func (a *App) handleProjectsLoaded(msg projectsLoadedMsg) (tea.Model, tea.Cmd) {
 		a.statusPanel.SetProject(a.projectKey)
 		a.projectList.SetActiveKey(a.projectKey)
 		a.resolveBoardID()
+		a.persistStartupCache()
 		return a, a.fetchActiveTab()
 	}
+	a.persistStartupCache()
 	return a, nil
 }
 

@@ -123,6 +123,19 @@ Prefill copies every target create field where the source has a value:
 
 Skipped: Status, resolution, links, attachments, comments, worklogs, and parent.
 
+## Startup cache
+
+The last project's issue lists and the project list are saved to `cache.json` in the config directory.
+
+- On start the saved lists are painted immediately; the active tab is refreshed right away.
+- The tab you were last on reopens first.
+- Switching into a tab shows its saved list and refreshes it once per session, debounced so holding the key does not fire a query per repeat.
+- Only the last used project is kept. Switching projects replaces the cache.
+- The cache is tied to host, account email, project, and each tab's name+JQL; any mismatch drops the data.
+- Respects `cache.enabled`; `cache.ttl` is not used yet.
+- `lazyjira logout` deletes the cache alongside the credentials.
+- Only custom fields listed under `fields:` are cached. Issue details are still fetched.
+
 ## Inherited containers
 
 New issues inherit the cursor issue's `is contained in` link.

@@ -365,6 +365,9 @@ func (m *IssuesList) SetIssuesForTab(tab int, issues []jira.Issue) {
 	m.tabCache[tab] = issues
 }
 
+// CachedTabs exposes the per-tab issue cache for persistence.
+func (m *IssuesList) CachedTabs() map[int][]jira.Issue { return m.tabCache }
+
 // InvalidateTabCache clears all cached tab data and removes transient tabs (JQL and Hierarchy).
 func (m *IssuesList) InvalidateTabCache() {
 	m.tabCache = nil

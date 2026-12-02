@@ -33,14 +33,14 @@ func TestFetchIssuesByJQL(t *testing.T) {
 			return &jira.SearchResult{Issues: []jira.Issue{{Key: testKey}}}, nil
 		}
 
-		msg := fetchIssuesByJQL(fake, "project = PLAT", 2, 50)()
+		msg := fetchIssuesByJQL(fake, "project = PLAT", 2, 50, testProject)()
 
 		loaded, ok := msg.(issuesLoadedMsg)
 		if !ok {
 			t.Fatalf("msg = %T, want issuesLoadedMsg", msg)
 		}
-		if loaded.tab != 2 || len(loaded.issues) != 1 {
-			t.Errorf("loaded = %+v, want tab=2 with one issue", loaded)
+		if loaded.tab != 2 || len(loaded.issues) != 1 || loaded.projectKey != testProject {
+			t.Errorf("loaded = %+v, want tab=2 with one issue for %s", loaded, testProject)
 		}
 	})
 
@@ -50,7 +50,7 @@ func TestFetchIssuesByJQL(t *testing.T) {
 		fake.SearchIssuesFunc = func(_ context.Context, _ string, _, _ int) (*jira.SearchResult, error) {
 			return nil, errors.New("boom")
 		}
-		assertErrorMsg(t, fetchIssuesByJQL(fake, "x", 0, 10)())
+		assertErrorMsg(t, fetchIssuesByJQL(fake, "x", 0, 10, "")())
 	})
 }
 

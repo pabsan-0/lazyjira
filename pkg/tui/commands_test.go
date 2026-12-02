@@ -173,7 +173,9 @@ func TestHandleProjectsLoaded_SelectsFirstWhenNoneActive(t *testing.T) {
 	fake := &jiratest.FakeClient{T: t}
 	app := newAppWithFake(t, fake)
 	app.demoMode = true
-	app.issuesList.SetTabs([]config.IssueTabConfig{{Name: "All", JQL: "project = {{.ProjectKey}} ORDER BY updated DESC"}})
+	tabs := []config.IssueTabConfig{{Name: "All", JQL: "project = {{.ProjectKey}} ORDER BY updated DESC"}}
+	app.cfg.IssueTabs = tabs
+	app.issuesList.SetTabs(tabs)
 
 	_, cmd := app.handleProjectsLoaded(projectsLoadedMsg{projects: []jira.Project{{Key: testProject, ID: "1"}}})
 
