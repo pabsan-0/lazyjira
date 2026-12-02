@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/textfuel/lazyjira/v2/pkg/config"
 	"github.com/textfuel/lazyjira/v2/pkg/jira"
@@ -454,7 +455,7 @@ func (p *InfoPanel) buildTitle() string {
 		}
 	}
 
-	return "[3] " + strings.Join(parts, sep)
+	return "[3] " + ansi.ResetStyle + strings.Join(parts, sep)
 }
 
 // ClickTabAt switches tab based on x position in the title bar

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/textfuel/lazyjira/v2/pkg/config"
 )
@@ -158,5 +159,17 @@ func TestIssuesList_ActiveTabTruncated_WhenLabelExceedsBudget(t *testing.T) {
 	got := lipgloss.Width(line)
 	if got != width {
 		t.Errorf("top border width = %d, want %d (label overflowed border)\nline: %q", got, width, line)
+	}
+}
+
+func TestIssuesList_TitleResetsInheritedBoldBeforeTabs(t *testing.T) {
+	t.Parallel()
+	m := makeIssuesListWithTabs(50, 8, "All", "Mine")
+
+	// The panel title is rendered bold as a whole; without this reset the
+	// first tab label inherits that bold.
+	title := m.buildTitle(200)
+	if !strings.HasPrefix(title, "[2] "+ansi.ResetStyle) {
+		t.Errorf("title should reset inherited style before the first tab, got %q", title)
 	}
 }
